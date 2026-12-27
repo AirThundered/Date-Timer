@@ -1,4 +1,18 @@
 # Date Timer
-Native Android home screen countdown widget, Android 8+. Offline; each widget has its own settings. Tap a widget to edit. The system Chronometer displays total hours, minutes and seconds; Android may delay the annual rollover while asleep. Add the widget from the home screen widget picker.
+Виджет обратного отсчёта для Android 8+. Работает без интернета, у каждого виджета свои настройки.
 
-Build: GitHub Actions → Build APK. Set repository Actions secrets TIMER_KEY_BASE64 (base64 of the private signing keystore) and TIMER_STORE_PASSWORD (keystore and key password). Never commit the signing key. Keep a private backup. For updates retain the same signing key and applicationId and increase versionCode in app/build.gradle. Install the new APK over the old one.
+- Месяцы, дни и живые часы : минуты : секунды (или всё в днях)
+- Разовое событие или ежегодное (Новый год, день рождения)
+- 12 тем, свой цвет или своё фото, цвет текста
+- Полоска прогресса и дата на больших виджетах
+- Виджет подстраивается под размер, нажатие открывает настройки
+
+## Сборка
+GitHub Actions → Build APK. Нужны секреты репозитория `TIMER_KEY_BASE64` (base64 приватного keystore) и `TIMER_STORE_PASSWORD`. Ключ не коммитить и хранить копию. Для обновлений не менять ключ и `applicationId`, увеличивать `versionCode` в `app/build.gradle`. Новый APK ставится поверх старого.
+
+## Код
+- `Countdown` — расчёт дат (чистая Java, тесты в `app/src/test`)
+- `Event` — настройки виджета, включая перенос из версий 1.x
+- `Theme` — рисование фонов
+- `Widget` — вид виджета и будильники
+- `MainActivity`, `Settings` — экраны

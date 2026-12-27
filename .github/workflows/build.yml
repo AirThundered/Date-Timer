@@ -12,6 +12,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Test countdown logic
+        run: |
+          mkdir -p /tmp/test
+          javac -encoding utf8 -d /tmp/test app/src/main/java/dev/air/count/Countdown.java app/src/test/java/dev/air/count/CountdownTest.java
+          java -cp /tmp/test dev.air.count.CountdownTest
       - name: Restore signing key
         env:
           KEY: ${{ secrets.TIMER_KEY_BASE64 }}
