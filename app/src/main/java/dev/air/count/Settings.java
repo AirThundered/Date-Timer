@@ -11,7 +11,7 @@ public class Settings extends Activity {
  Calendar date=Calendar.getInstance();
  EditText name; CheckBox annual; Button pick; LinearLayout root;
  int[] colors={0xff17233b,0xff111111,0xff253b32,0xff41235b,0xff612333,0xffeeeeee,0xff245da8,0xffb5d9ff,0xffffffff,0xffffd36a,0xff80ffbf};
- @Override public void onCreate(Bundle b){super.onCreate(b);setResult(RESULT_CANCELED);
+ @Override public void onCreate(Bundle savedInstanceState){super.onCreate(savedInstanceState);setResult(RESULT_CANCELED);
  id=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);
  if(id==AppWidgetManager.INVALID_APPWIDGET_ID){TextView info=new TextView(this);info.setText("Date Timer\n\nЗажми пустое место рабочего стола → Виджеты → Date Timer. Добавь виджет и настрой его.");info.setTextColor(0xffd7e8ff);info.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff101b35,0xff49316b}));info.setTextSize(20);info.setPadding(32,64,32,32);setContentView(info);return;}
  SharedPreferences p=Widget.prefs(this,id);bg=p.getInt("bg",bg);color=p.getInt("color",color);theme=p.getInt("theme",p.contains("bg")?-1:0);date.setTimeInMillis(p.getLong("date",System.currentTimeMillis()+86400000L));
