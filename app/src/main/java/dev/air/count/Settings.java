@@ -7,22 +7,30 @@ import android.view.*;
 import android.widget.*;
 import java.util.Calendar;
 public class Settings extends Activity {
- int id,bg=0xff17233b,color=0xffb5d9ff;
+ int theme=0; int id,bg=0xff17233b,color=0xffb5d9ff;
  Calendar date=Calendar.getInstance();
  EditText name; CheckBox annual; Button pick; LinearLayout root;
  int[] colors={0xff17233b,0xff111111,0xff253b32,0xff41235b,0xff612333,0xffeeeeee,0xff245da8,0xffb5d9ff,0xffffffff,0xffffd36a,0xff80ffbf};
  @Override public void onCreate(Bundle b){super.onCreate(b);setResult(RESULT_CANCELED);
  id=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);
  if(id==AppWidgetManager.INVALID_APPWIDGET_ID){TextView info=new TextView(this);info.setText("Date Timer\n\nЗажми пустое место рабочего стола → Виджеты → Date Timer. Добавь виджет и настрой его.");info.setTextSize(20);info.setPadding(32,64,32,32);setContentView(info);return;}
- SharedPreferences p=Widget.prefs(this,id);bg=p.getInt("bg",bg);color=p.getInt("color",color);date.setTimeInMillis(p.getLong("date",System.currentTimeMillis()+86400000L));
+ SharedPreferences p=Widget.prefs(this,id);bg=p.getInt("bg",bg);color=p.getInt("color",color);theme=p.getInt("theme",p.contains("bg")?-1:0);date.setTimeInMillis(p.getLong("date",System.currentTimeMillis()+86400000L));
  ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(32,32,32,32);scroll.addView(root);setContentView(scroll);
  label("Настройка таймера",26);name=new EditText(this);name.setSingleLine();name.setHint("Название события");name.setText(p.getString("name","Новый год"));root.addView(name);
  annual=new CheckBox(this);annual.setText("Автоматически до следующего Нового года");annual.setChecked(p.getBoolean("annual",true));root.addView(annual);
  pick=new Button(this);root.addView(pick);refresh();pick.setOnClickListener(v->chooseDate());annual.setOnCheckedChangeListener((v,c)->refresh());
- label("Цвет фона",18);palette(true);label("Цвет текста",18);palette(false);
+ label("Оформление",22);
+ TextView preview=new TextView(this);preview.setTextSize(22);preview.setGravity(17);preview.setPadding(12,28,12,28);root.addView(preview);
+ Runnable render=()->{int c=theme<0?color:Theme.colors[theme][2];preview.setTextColor(c);preview.setText("●  "+name.getText().toString()+"\\n12 мес · 04 дн\\n08:42:16");preview.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(),Theme.art(theme,bg)));};
+ render.run();
+ for(int j=0;j<Theme.names.length;j++){final int k=j;Button b=new Button(this);b.setAllCaps(false);b.setText(Theme.names[j]);b.setTextColor(Theme.colors[j][2]);android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{Theme.colors[j][0],Theme.colors[j][1]});g.setCornerRadius(20);b.setBackground(g);root.addView(b);b.setOnClickListener(v->{theme=k;render.run();});}
+ label("Свои цвета (HEX)",18);
+ EditText bgInput=new EditText(this);bgInput.setSingleLine();bgInput.setHint("Фон: #17233B");root.addView(bgInput);
+ EditText textInput=new EditText(this);textInput.setSingleLine();textInput.setHint("Текст: #B5D9FF");root.addView(textInput);
+ Button custom=new Button(this);custom.setText("Применить свои цвета");root.addView(custom);custom.setOnClickListener(v->{try{bg=android.graphics.Color.parseColor(bgInput.getText().toString());color=android.graphics.Color.parseColor(textInput.getText().toString());theme=-1;render.run();}catch(Exception e){Toast.makeText(this,"Введи два HEX-цвета",Toast.LENGTH_SHORT).show();}});
  Button save=new Button(this);save.setText("Сохранить");root.addView(save);save.setOnClickListener(v->{
  if(!annual.isChecked()&&date.getTimeInMillis()<=System.currentTimeMillis()){Toast.makeText(this,"Выбери дату в будущем",Toast.LENGTH_SHORT).show();return;}
- p.edit().putString("name",name.getText().toString().trim().isEmpty()?"Событие":name.getText().toString().trim()).putBoolean("annual",annual.isChecked()).putLong("date",date.getTimeInMillis()).putInt("bg",bg).putInt("color",color).commit();
+ p.edit().putString("name",name.getText().toString().trim().isEmpty()?"Событие":name.getText().toString().trim()).putBoolean("annual",annual.isChecked()).putLong("date",date.getTimeInMillis()).putInt("theme",theme).putInt("bg",bg).putInt("color",color).commit();
  Widget.update(this,id);Intent result=new Intent();result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);setResult(RESULT_OK,result);finish();});
  }
  void label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setPadding(0,16,0,8);root.addView(t);}
