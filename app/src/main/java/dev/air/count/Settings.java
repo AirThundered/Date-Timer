@@ -20,7 +20,7 @@ public class Settings extends Activity {
  annual=new CheckBox(this);annual.setText("Автоматически до следующего Нового года");annual.setChecked(p.getBoolean("annual",true));root.addView(annual);
  pick=new Button(this);root.addView(pick);refresh();pick.setOnClickListener(v->chooseDate());annual.setOnCheckedChangeListener((v,c)->refresh());
  label("Оформление",22);
- TextView preview=new TextView(this);preview.setTextSize(22);preview.setGravity(17);preview.setPadding(12,28,12,28);root.addView(preview);
+ TextView preview=new TextView(this);preview.setTextSize(22);preview.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);preview.setGravity(17);preview.setPadding(12,28,12,28);root.addView(preview);
  Runnable render=()->{int c=theme<0?color:Theme.colors[theme][2];preview.setTextColor(c);preview.setText("●  "+name.getText().toString()+"\n12 мес · 04 дн\n08:42:16");preview.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(),Theme.art(theme,bg)));};
  render.run();
  for(int j=0;j<Theme.names.length;j++){final int k=j;Button b=new Button(this);b.setAllCaps(false);b.setText(Theme.names[j]);b.setTextColor(Theme.colors[j][2]);android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{Theme.colors[j][0],Theme.colors[j][1]});g.setCornerRadius(20);b.setBackground(g);root.addView(b);b.setOnClickListener(v->{theme=k;render.run();});}
