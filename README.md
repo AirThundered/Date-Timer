@@ -13,6 +13,6 @@ GitHub Actions → Build APK. Нужны секреты репозитория `
 ## Код
 - `Countdown` — расчёт дат (чистая Java, тесты в `app/src/test`)
 - `Event` — настройки виджета, включая перенос из версий 1.x
-- `Theme` — рисование фонов
+- `Theme` — фоны виджета; картинки тем делает `tools/render_themes.py` (numpy, scipy, Pillow)
 - `Widget` — вид виджета и будильники
 - `MainActivity`, `Settings` — экраны

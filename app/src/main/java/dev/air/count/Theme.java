@@ -14,9 +14,8 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 
-import java.util.Random;
 
-/** Backgrounds are drawn in code, so they stay sharp at any widget shape. */
+/** Widget backgrounds: pre-rendered scenes, plain gradients, a chosen colour or a photo. */
 final class Theme {
     static final int PHOTO = -2;
     static final int CUSTOM = -1;
@@ -25,6 +24,14 @@ final class Theme {
     /** Indices are saved in widget settings: only append, never reorder. */
     static final String[] NAMES = {"Полночь", "Аврора", "Закат", "Океан", "Изумруд", "Галактика",
             "Минимал", "Новый год", "Космос", "AMOLED", "Сакура", "Стекло"};
+
+    /** 0 marks themes that are a plain gradient. */
+    private static final int[] SCENES = {R.drawable.theme_0, R.drawable.theme_1, R.drawable.theme_2,
+            R.drawable.theme_3, R.drawable.theme_4, R.drawable.theme_5, R.drawable.theme_6,
+            R.drawable.theme_7, R.drawable.theme_8, 0, R.drawable.theme_10, 0};
+
+    /** Which part survives cropping: 0 keeps the top of the picture, 1 the bottom. */
+    private static final float[] ANCHOR = {0.5f, 0.6f, 0.85f, 0.65f, 0.9f, 0.5f, 0.5f, 0.9f, 0.75f, 0.5f, 0.2f, 0.5f};
 
     private static final int[][] COLORS = {
             {0xff0d1530, 0xff2b4478, 0xffc9e0ff},
@@ -61,8 +68,9 @@ final class Theme {
         Canvas c = new Canvas(bitmap);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
-        boolean drewPhoto = e.theme == PHOTO && drawPhoto(context, c, p, e, id, w, h);
-        if (!drewPhoto) {
+        boolean picture = e.theme == PHOTO && drawPhoto(context, c, p, e, id, w, h);
+        if (!picture) picture = drawScene(context, c, p, e.theme, w, h);
+        if (!picture) {
             int top, bottom;
             if (e.theme >= 0 && e.theme < COLORS.length) {
                 top = COLORS[e.theme][0];
@@ -74,14 +82,21 @@ final class Theme {
             p.setShader(new LinearGradient(0, 0, w * 0.35f, h, top, bottom, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
-            decorate(c, p, e.theme, w, h);
+        } else if (e.theme >= 0 && !isLight(COLORS[e.theme][0])) {
+            // A soft shade behind the countdown keeps it readable over detailed pictures.
+            p.setColor(Color.BLACK);
+            p.setShader(new RadialGradient(w / 2f, h / 2f, Math.max(w, h) * 0.45f,
+                    0x55000000, 0x00000000, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(null);
         }
 
         if (fraction >= 0) {
             int color = textColor(e);
             float pad = Math.max(radius, w * 0.06f), thick = Math.max(4f, h * 0.022f);
             RectF bar = new RectF(pad, h - thick * 3.2f, w - pad, h - thick * 2.2f);
-            p.setColor((color & 0xffffff) | 0x40000000);
+            // Dark backing so the bar also shows over snow and other bright areas.
+            p.setColor(isLight(color) ? 0x80000000 : 0x80ffffff);
             c.drawRoundRect(bar, thick, thick, p);
             p.setColor(color);
             bar.right = bar.left + Math.max(thick, bar.width() * fraction);
@@ -110,129 +125,20 @@ final class Theme {
         return true;
     }
 
-    private static void decorate(Canvas c, Paint p, int theme, int w, int h) {
-        Random r = new Random(41);
-        float u = Math.min(w, h) / 100f;
-        switch (theme) {
-            case 0:
-                glow(c, p, w * 0.85f, h * 0.15f, u * 70, 0x555f8cff);
-                stars(c, p, r, w, h, 45, u);
-                break;
-            case 1:
-                glow(c, p, w * 0.2f, h * 0.9f, u * 90, 0x8838e6b4);
-                glow(c, p, w * 0.75f, h * 0.05f, u * 90, 0x779a5cff);
-                stars(c, p, r, w, h, 35, u);
-                break;
-            case 2:
-                glow(c, p, w * 0.8f, h * 0.75f, u * 60, 0xaaffd27a);
-                p.setColor(0xccffd58c);
-                c.drawCircle(w * 0.8f, h * 0.75f, u * 16, p);
-                hills(c, p, w, h, 0.80f, 0x885a2248);
-                hills(c, p, w, h, 0.90f, 0xbb35123a);
-                break;
-            case 3:
-                for (int i = 0; i < 3; i++) waves(c, p, w, h, 0.72f + i * 0.09f, i * 1.9f, 0x3372e0ee);
-                break;
-            case 4:
-                hills(c, p, w, h, 0.76f, 0x66104a35);
-                hills(c, p, w, h, 0.88f, 0xaa06241b);
-                break;
-            case 5:
-                glow(c, p, w * 0.7f, h * 0.35f, u * 75, 0x77e05cc0);
-                glow(c, p, w * 0.2f, h * 0.8f, u * 60, 0x665c7dff);
-                stars(c, p, r, w, h, 120, u);
-                break;
-            case NEW_YEAR:
-                stars(c, p, r, w, h, 100, u);
-                p.setColor(0x55d7ecff);
-                c.drawOval(-w * 0.2f, h * 0.86f, w * 0.75f, h * 1.3f, p);
-                c.drawOval(w * 0.3f, h * 0.89f, w * 1.2f, h * 1.3f, p);
-                tree(c, p, r, w * 0.08f, h * 0.9f, u * 55);
-                tree(c, p, r, w * 0.92f, h * 0.9f, u * 55);
-                break;
-            case 8:
-                stars(c, p, r, w, h, 110, u);
-                glow(c, p, w * 0.9f, h * 0.85f, u * 55, 0x66b59aff);
-                p.setColor(0xcc9d84f5);
-                c.drawCircle(w * 0.9f, h * 0.85f, u * 20, p);
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(u * 2);
-                p.setColor(0x99d9ccff);
-                c.drawOval(w * 0.9f - u * 34, h * 0.85f - u * 7, w * 0.9f + u * 34, h * 0.85f + u * 7, p);
-                p.setStyle(Paint.Style.FILL);
-                break;
-            case 10:
-                for (int i = 0; i < 40; i++) {
-                    float x = r.nextFloat() * w, y = r.nextFloat() * h;
-                    p.setColor(i % 2 == 0 ? 0x88ffffff : 0x66d9658d);
-                    c.save();
-                    c.rotate(r.nextInt(180), x, y);
-                    c.drawOval(x - u * 4, y - u * 2.2f, x + u * 4, y + u * 2.2f, p);
-                    c.restore();
-                }
-                break;
-            default:
-                break;
-        }
-    }
-
-    private static void glow(Canvas c, Paint p, float x, float y, float radius, int color) {
-        p.setColor(Color.BLACK);
-        p.setShader(new RadialGradient(x, y, radius, color, color & 0xffffff, Shader.TileMode.CLAMP));
-        c.drawCircle(x, y, radius, p);
-        p.setShader(null);
-    }
-
-    private static void stars(Canvas c, Paint p, Random r, int w, int h, int count, float u) {
-        for (int i = 0; i < count; i++) {
-            p.setColor((r.nextInt(130) + 50) << 24 | 0xffffff);
-            c.drawCircle(r.nextFloat() * w, r.nextFloat() * h, u * (0.25f + r.nextFloat() * 0.6f), p);
-        }
-    }
-
-    private static void hills(Canvas c, Paint p, int w, int h, float level, int color) {
-        Path path = new Path();
-        path.moveTo(0, h * level);
-        path.cubicTo(w * 0.25f, h * (level - 0.2f), w * 0.4f, h * (level + 0.08f), w * 0.62f, h * level);
-        path.cubicTo(w * 0.78f, h * (level - 0.09f), w * 0.9f, h * (level - 0.03f), w, h * (level - 0.11f));
-        path.lineTo(w, h);
-        path.lineTo(0, h);
-        path.close();
-        p.setColor(color);
-        c.drawPath(path, p);
-    }
-
-    private static void waves(Canvas c, Paint p, int w, int h, float level, float phase, int color) {
-        Path path = new Path();
-        path.moveTo(0, h);
-        for (int i = 0; i <= 48; i++) {
-            path.lineTo(w * i / 48f, h * level + (float) Math.sin(i / 48f * 9 + phase) * h * 0.035f);
-        }
-        path.lineTo(w, h);
-        path.close();
-        p.setColor(color);
-        c.drawPath(path, p);
-    }
-
-    private static void tree(Canvas c, Paint p, Random r, float x, float ground, float height) {
-        for (int tier = 0; tier < 3; tier++) {
-            float top = ground - height + tier * height * 0.22f;
-            float half = height * (0.16f + tier * 0.07f);
-            Path path = new Path();
-            path.moveTo(x, top);
-            path.lineTo(x - half, top + height * 0.45f);
-            path.lineTo(x + half, top + height * 0.45f);
-            path.close();
-            p.setColor(0xff11454a);
-            c.drawPath(path, p);
-        }
-        for (int i = 0; i < 12; i++) {
-            float depth = 0.2f + r.nextFloat() * 0.65f;
-            p.setColor(i % 2 == 0 ? 0xffffcb66 : 0xffff6f76);
-            c.drawCircle(x + (r.nextFloat() * 2 - 1) * height * 0.22f * depth, ground - height * (1 - depth), height * 0.025f, p);
-        }
-        p.setColor(0xffffd96b);
-        c.drawCircle(x, ground - height, height * 0.05f, p);
+    /** Draws the picture made by tools/render_themes.py, cropped to the widget's shape. */
+    private static boolean drawScene(Context context, Canvas c, Paint p, int theme, int w, int h) {
+        if (theme < 0 || theme >= SCENES.length || SCENES[theme] == 0) return false;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inScaled = false;
+        options.inSampleSize = w <= 360 && h <= 240 ? 3 : 1;
+        Bitmap scene = BitmapFactory.decodeResource(context.getResources(), SCENES[theme], options);
+        if (scene == null) return false;
+        float scale = Math.max(w / (float) scene.getWidth(), h / (float) scene.getHeight());
+        float dw = scene.getWidth() * scale, dh = scene.getHeight() * scale;
+        float left = (w - dw) / 2, top = (h - dh) * ANCHOR[theme];
+        c.drawBitmap(scene, null, new RectF(left, top, left + dw, top + dh), p);
+        scene.recycle();
+        return true;
     }
 
     private static int mix(int a, int b, float t) {
