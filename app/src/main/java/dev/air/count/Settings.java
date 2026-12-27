@@ -218,14 +218,14 @@ public class Settings extends Activity {
             final int index = i;
             Event sample = new Event();
             sample.theme = i;
-            tile(Theme.NAMES[i], sample, () -> setTheme(index));
+            tile(Theme.NAMES[i], sample, () -> chooseTheme(index));
         }
         Event custom = new Event();
         custom.theme = Theme.CUSTOM;
         custom.background = event.background;
         tile("Свой цвет", custom, () -> pickColor(event.background, color -> {
             event.background = color;
-            setTheme(Theme.CUSTOM);
+            chooseTheme(Theme.CUSTOM);
         }));
         Event photo = new Event();
         photo.theme = Theme.PHOTO;
@@ -245,7 +245,7 @@ public class Settings extends Activity {
         themes.addView(t, lp);
     }
 
-    private void setTheme(int theme) {
+    private void chooseTheme(int theme) {
         event.theme = theme;
         fillThemes();
         render();
@@ -339,7 +339,7 @@ public class Settings extends Activity {
             if (photo == null) throw new IOException("not an image");
             photo.compress(Bitmap.CompressFormat.JPEG, 90, out);
             event.pendingPhoto = pendingFile();
-            setTheme(Theme.PHOTO);
+            chooseTheme(Theme.PHOTO);
         } catch (IOException | RuntimeException e) {
             Toast.makeText(this, "Не получилось открыть это фото", Toast.LENGTH_SHORT).show();
         }
