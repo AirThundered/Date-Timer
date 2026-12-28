@@ -251,7 +251,7 @@ public class Settings extends Activity {
 
         LinearLayout ready = Ui.card(this, page, "Готовые события");
         grid(ready, new String[]{"🎄 Новый год", "☀️ Лето", "🎒 1 сентября", "🎂 День рождения",
-                "🎉 Пятница 18:00", "💰 Зарплата"}, this::template);
+                "🎉 Пятница…", "💰 Зарплата"}, this::template);
     }
 
     private void backgroundPage(LinearLayout page) {
@@ -454,9 +454,12 @@ public class Settings extends Activity {
             }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show();
         }
         if (which == 4) {
-            Calendar friday = date(now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH), 18);
-            while (friday.get(Calendar.DAY_OF_WEEK) != Calendar.FRIDAY) friday.add(Calendar.DAY_OF_MONTH, 1);
-            applyTemplate("🎉 Пятница", friday, Countdown.WEEK);
+            new android.app.TimePickerDialog(this, (view, hour, minute) -> {
+                Calendar friday = date(now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH), hour);
+                friday.set(Calendar.MINUTE, minute);
+                while (friday.get(Calendar.DAY_OF_WEEK) != Calendar.FRIDAY) friday.add(Calendar.DAY_OF_MONTH, 1);
+                applyTemplate("🎉 Пятница", friday, Countdown.WEEK);
+            }, 18, 0, true).show();
         }
     }
 
