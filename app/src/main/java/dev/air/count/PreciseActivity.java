@@ -1,6 +1,7 @@
 package dev.air.count;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -19,14 +20,16 @@ public class PreciseActivity extends Activity {
     private final Runnable frame = new Runnable() {
         @Override
         public void run() {
-            long rest = Math.max(0, end - System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            boolean up = event.countUp && !event.yearly && end <= now;
+            long rest = up ? now - end : Math.max(0, end - now);
             long total = rest / Countdown.DAY;
-            days.setText(rest == 0
+            days.setText(rest == 0 && !up
                     ? (event.finishText.isEmpty() ? "Дождались! 🎉" : event.finishText)
                     : total + " " + Countdown.plural((int) (total % 100), "день", "дня", "дней"));
             clock.setText(String.format(Locale.US, "%02d:%02d:%02d.%03d",
                     rest / 3_600_000 % 24, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000));
-            if (rest > 0) clock.postOnAnimation(this);
+            if (rest > 0 || up) clock.postOnAnimation(this);
         }
     };
 
@@ -50,9 +53,19 @@ public class PreciseActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             Ui.add(root, t, 12);
         }
+        Ui.add(root, Ui.button(this, "Поделиться", false, v -> share()), 24);
         int pad = Ui.dp(this, 16);
         root.setPadding(pad, pad, pad, pad);
         Ui.screen(this, root);
+    }
+
+    private void share() {
+        long now = System.currentTimeMillis();
+        long rest = Math.abs(end - now);
+        String time = rest / Countdown.DAY + " дн " + rest / 3_600_000 % 24 + " ч " + rest / 60_000 % 60 + " мин";
+        String text = end > now ? "До «" + event.name + "» осталось " + time : "С «" + event.name + "» прошло " + time;
+        startActivity(Intent.createChooser(
+                new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null));
     }
 
     @Override

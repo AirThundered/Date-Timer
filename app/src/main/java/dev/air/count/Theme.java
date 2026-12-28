@@ -58,6 +58,13 @@ final class Theme {
             {0xff07111f, 0xff10263a, 0xffdcefff},
     };
 
+    /** The theme shown today when "new background every day" is on. */
+    static int ofTheDay(long now, int id) {
+        long day = (now + java.util.TimeZone.getDefault().getOffset(now)) / Countdown.DAY;
+        int[] pool = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16, 17, 18};
+        return pool[(int) ((day + id) % pool.length)];
+    }
+
     static int textColor(Event e) {
         if (e.textColor != 0) return e.textColor;
         if (e.theme >= 0 && e.theme < COLORS.length) return COLORS[e.theme][2];

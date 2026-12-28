@@ -37,6 +37,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -52,6 +54,8 @@ public class Settings extends Activity {
     private FrameLayout preview;
     private Button dateButton, timeButton;
     private LinearLayout themes, textColors, photoControls;
+    private EditText nameField;
+    private String original;
     private Switch yearlySwitch;
     private final List<TextView> themeTiles = new ArrayList<>();
     private final List<Integer> tileThemes = new ArrayList<>();
@@ -77,6 +81,7 @@ public class Settings extends Activity {
         } else {
             event = Event.fromBundle(state);
         }
+        original = state == null ? event.signature() : state.getString("original");
         build();
         render();
     }
@@ -107,6 +112,7 @@ public class Settings extends Activity {
 
         LinearLayout what = Ui.card(this, content, "Событие");
         EditText name = field(event.name, "Название события");
+        nameField = name;
         name.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -125,7 +131,7 @@ public class Settings extends Activity {
         Ui.add(what, when, 8);
 
         LinearLayout quick = row();
-        weighted(quick, Ui.button(this, "Новый год", false, v -> newYear()), 1);
+        weighted(quick, Ui.button(this, "Шаблоны…", false, v -> pickTemplate()), 1);
         weighted(quick, Ui.button(this, "+7 дней", false, v -> inDays(7)), 1);
         weighted(quick, Ui.button(this, "+100 дней", false, v -> inDays(100)), 1);
         Ui.add(what, quick, 8);
@@ -138,7 +144,22 @@ public class Settings extends Activity {
                 startActivity(new Intent(this, PreciseActivity.class).putExtras(event.toBundle()))), 8);
         yearlySwitch = toggle(what, "Повторять каждый год", event.yearly, on -> event.yearly = on);
 
+        LinearLayout alerts = Ui.card(this, content, "Напоминания");
+        toggle(alerts, "Уведомить, когда наступит", event.notify, on -> {
+            event.notify = on;
+            if (on) askToNotify();
+        });
+        toggle(alerts, "Напомнить за сутки", event.remind, on -> {
+            event.remind = on;
+            if (on) askToNotify();
+        });
+        toggle(alerts, "Потом считать, сколько прошло", event.countUp, on -> event.countUp = on);
+        Ui.add(alerts, Ui.text(this, "Счёт прошедшего времени работает для разовых событий, в том числе с датой в прошлом.",
+                13, Ui.MUTED), 4);
+
         LinearLayout look = Ui.card(this, content, "Фон");
+        toggle(look, "Новый фон каждый день", event.daily, on -> event.daily = on);
+        Ui.add(look, Ui.button(this, "Взять оформление у другого таймера", false, v -> copyStyle()), 8);
         themes = row();
         Ui.add(look, themes, 10);
         Ui.add(look, Ui.text(this, "Цвет текста", 14, Ui.MUTED), 14);
@@ -168,6 +189,7 @@ public class Settings extends Activity {
         }), 8);
         toggle(show, "Полоску прогресса", event.progress, on -> event.progress = on);
         toggle(show, "Дату события", event.showDate, on -> event.showDate = on);
+        toggle(show, "Процент пройденного", event.percent, on -> event.percent = on);
         Ui.add(show, Ui.text(this, "Дата и полоска видны, только если виджет достаточно большой.", 13, Ui.MUTED), 8);
         EditText finish = field(event.finishText, "Надпись в конце (Дождались! 🎉)");
         finish.addTextChangedListener(new TextWatcher() {
@@ -197,6 +219,99 @@ public class Settings extends Activity {
         preview.removeAllViews();
         preview.addView(Widget.views(this, event, id, width, height).apply(getApplicationContext(), preview),
                 new FrameLayout.LayoutParams(Ui.dp(this, width), Ui.dp(this, height), Gravity.CENTER));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (event.signature().equals(original)) {
+            super.onBackPressed();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Сохранить изменения?")
+                .setPositiveButton("Сохранить", (d, which) -> save())
+                .setNegativeButton("Не сохранять", (d, which) -> finish())
+                .setNeutralButton("Отмена", null)
+                .show();
+    }
+
+    private void askToNotify() {
+        if (!Alerts.allowed(this)) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (results.length > 0 && results[0] != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Без разрешения уведомления не придут. Включить можно в настройках телефона.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void pickTemplate() {
+        String[] names = {"Новый год", "Начало лета", "1 сентября", "День рождения…"};
+        new AlertDialog.Builder(this).setItems(names, (d, which) -> {
+            if (which == 0) applyTemplate("Новый год", Calendar.JANUARY, 1);
+            if (which == 1) applyTemplate("Лето", Calendar.JUNE, 1);
+            if (which == 2) applyTemplate("1 сентября", Calendar.SEPTEMBER, 1);
+            if (which == 3) {
+                Calendar now = Calendar.getInstance();
+                new DatePickerDialog(this, (view, year, month, day) -> applyTemplate("День рождения", month, day),
+                        now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show();
+            }
+        }).show();
+    }
+
+    private void applyTemplate(String title, int month, int day) {
+        Calendar c = Calendar.getInstance();
+        int year = c.get(Calendar.YEAR);
+        c.clear();
+        // 2028 is a leap year, so 29 February survives; the yearly rule handles other years.
+        c.set(month == Calendar.FEBRUARY && day == 29 ? 2028 : year, month, day);
+        event.date = c.getTimeInMillis();
+        nameField.setText(title);
+        yearlySwitch.setChecked(true);
+        render();
+    }
+
+    private void copyStyle() {
+        List<Integer> others = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (int other : Widget.ids(this)) {
+            if (other == id || Event.prefs(this, other).getAll().isEmpty()) continue;
+            others.add(other);
+            names.add(Event.load(this, other).name);
+        }
+        if (others.isEmpty()) {
+            Toast.makeText(this, "Других таймеров пока нет", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), (d, which) -> {
+            Event from = Event.load(this, others.get(which));
+            if (from.theme == Theme.PHOTO) {
+                try {
+                    Files.copy(Event.photo(this, others.get(which)).toPath(), pendingFile().toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
+                    event.pendingPhoto = pendingFile();
+                } catch (IOException e) {
+                    Toast.makeText(this, "Не получилось скопировать фото", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
+            event.theme = from.theme;
+            event.background = from.background;
+            event.textColor = from.textColor;
+            event.textScale = from.textScale;
+            event.dim = from.dim;
+            event.align = from.align;
+            event.focusX = from.focusX;
+            event.focusY = from.focusY;
+            event.daily = from.daily;
+            build();
+            render();
+        }).show();
     }
 
     // Date and time
@@ -246,15 +361,6 @@ public class Settings extends Activity {
         p.setFormatter(n -> n < 10 ? "0" + n : String.valueOf(n));
         parent.addView(p);
         return p;
-    }
-
-    private void newYear() {
-        Calendar c = Calendar.getInstance();
-        int year = c.get(Calendar.YEAR) + 1;
-        c.clear();
-        c.set(year, Calendar.JANUARY, 1);
-        event.date = c.getTimeInMillis();
-        render();
     }
 
     private void inDays(int days) {
@@ -496,7 +602,7 @@ public class Settings extends Activity {
 
     private void save() {
         boolean dateChanged = isNew || event.date != savedDate;
-        if (!event.yearly && dateChanged && event.date <= System.currentTimeMillis()) {
+        if (!event.yearly && !event.countUp && dateChanged && event.date <= System.currentTimeMillis()) {
             Toast.makeText(this, "Выбери дату в будущем", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -520,6 +626,7 @@ public class Settings extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putAll(event.toBundle());
+        state.putString("original", original);
     }
 
     @Override

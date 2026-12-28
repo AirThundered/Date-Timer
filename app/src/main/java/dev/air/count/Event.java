@@ -25,6 +25,7 @@ final class Event {
     /** Which part of an own photo stays visible, 0..100. */
     int focusX = 50, focusY = 50;
     String finishText = "";
+    boolean notify, remind, countUp, percent, daily;
     boolean progress = true;
     boolean showDate = true;
     int theme = Theme.NEW_YEAR;
@@ -68,6 +69,11 @@ final class Event {
         e.focusX = p.getInt("focusX", 50);
         e.focusY = p.getInt("focusY", 50);
         e.finishText = p.getString("finishText", "");
+        e.notify = p.getBoolean("notify", false);
+        e.remind = p.getBoolean("remind", false);
+        e.countUp = p.getBoolean("countUp", false);
+        e.percent = p.getBoolean("percent", false);
+        e.daily = p.getBoolean("daily", false);
         e.progress = p.getBoolean("progress", true);
         e.showDate = p.getBoolean("showDate", true);
         if (p.contains("yearly")) {
@@ -88,7 +94,9 @@ final class Event {
                 .putString("name", name).putLong("date", date).putBoolean("yearly", yearly)
                 .putInt("units", units)
                 .putInt("textScale", textScale).putInt("dim", dim).putInt("align", align)
-                .putInt("focusX", focusX).putInt("focusY", focusY).putString("finishText", finishText).putBoolean("progress", progress).putBoolean("showDate", showDate)
+                .putInt("focusX", focusX).putInt("focusY", focusY).putString("finishText", finishText)
+                .putBoolean("notify", notify).putBoolean("remind", remind).putBoolean("countUp", countUp)
+                .putBoolean("percent", percent).putBoolean("daily", daily).putBoolean("progress", progress).putBoolean("showDate", showDate)
                 .putInt("theme", theme).putInt("bg", background).putInt("textColor", textColor)
                 .putLong("created", created).apply();
     }
@@ -101,6 +109,7 @@ final class Event {
         b.putBooleanArray("flags", new boolean[]{yearly, progress, showDate});
         b.putIntArray("more", new int[]{units, textScale, dim, align, focusX, focusY});
         b.putString("finishText", finishText);
+        b.putBooleanArray("extra", new boolean[]{notify, remind, countUp, percent, daily});
         b.putIntArray("look", new int[]{theme, background, textColor});
         if (pendingPhoto != null) b.putString("photo", pendingPhoto.getPath());
         return b;
@@ -123,12 +132,30 @@ final class Event {
         e.focusX = more[4];
         e.focusY = more[5];
         e.finishText = b.getString("finishText");
+        boolean[] x = b.getBooleanArray("extra");
+        e.notify = x[0];
+        e.remind = x[1];
+        e.countUp = x[2];
+        e.percent = x[3];
+        e.daily = x[4];
         int[] look = b.getIntArray("look");
         e.theme = look[0];
         e.background = look[1];
         e.textColor = look[2];
         if (b.getString("photo") != null) e.pendingPhoto = new File(b.getString("photo"));
         return e;
+    }
+
+    /** Everything the user can change, to tell whether there is something to save. */
+    String signature() {
+        return name + '|' + date + '|' + yearly + progress + showDate + notify + remind + countUp + percent + daily
+                + '|' + units + ',' + textScale + ',' + dim + ',' + align + ',' + focusX + ',' + focusY
+                + ',' + theme + ',' + background + ',' + textColor + '|' + finishText + '|' + pendingPhoto;
+    }
+
+    /** True when a passed one-off event should show how long ago it was. */
+    boolean countingUp(long now) {
+        return countUp && !yearly && date <= now;
     }
 
     /** The moment being counted down to. */

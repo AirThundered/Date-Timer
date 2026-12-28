@@ -35,7 +35,12 @@ public class Widget extends AppWidgetProvider {
         long now = System.currentTimeMillis();
         boolean compact = heightDp < 100;
         RemoteViews v = new RemoteViews(c.getPackageName(), compact ? R.layout.widget_compact : R.layout.widget);
-        boolean arrived = e.arrived(now);
+        if (e.daily) {
+            e = Event.fromBundle(e.toBundle()); // a copy, so the saved choice is not touched
+            e.theme = Theme.ofTheDay(now, id);
+        }
+        boolean up = e.countingUp(now);
+        boolean arrived = !up && e.arrived(now);
         int color = Theme.textColor(e);
         float density = c.getResources().getDisplayMetrics().density;
 
@@ -54,7 +59,7 @@ public class Widget extends AppWidgetProvider {
                 Math.round((compact ? 0 : 14) * density));
 
         float pixels = Math.min(density, 640f / Math.max(widthDp, heightDp));
-        float bar = e.progress && !compact && !arrived ? e.fraction(now) : -1f;
+        float bar = e.progress && !compact && !arrived && !up ? e.fraction(now) : -1f;
         v.setImageViewBitmap(R.id.art, Theme.art(c, e, id,
                 Math.max(1, Math.round(widthDp * pixels)), Math.max(1, Math.round(heightDp * pixels)),
                 22 * pixels, bar, textCenter));
@@ -84,6 +89,22 @@ public class Widget extends AppWidgetProvider {
             return v;
         }
 
+        if (up) {
+            long passed = now - e.date;
+            int total = (int) (passed / Countdown.DAY);
+            number(v, R.id.months_box, R.id.months, R.id.months_label, 0, "");
+            number(v, R.id.days_box, R.id.days, R.id.days_label, total,
+                    Countdown.plural(total, "день", "дня", "дней"));
+            v.setViewVisibility(R.id.numbers, total > 0 ? View.VISIBLE : View.GONE);
+            v.setViewVisibility(R.id.clock, View.VISIBLE);
+            size(v, R.id.clock, (compact ? 18 : 26) * scale);
+            v.setChronometerCountDown(R.id.clock, false);
+            v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() - passed % Countdown.DAY, null, true);
+            v.setViewVisibility(R.id.date, !compact && heightDp >= 130 ? View.VISIBLE : View.GONE);
+            v.setTextViewText(R.id.date, "прошло с " + DateFormat.format("d MMMM yyyy", e.date));
+            return v;
+        }
+
         long end = e.target(now);
         Countdown left = e.units == Event.HOURS ? Countdown.hoursOnly(end)
                 : Countdown.between(now, end, e.units == Event.MONTHS, TimeZone.getDefault());
@@ -105,10 +126,13 @@ public class Widget extends AppWidgetProvider {
         // Chronometer drops the unfinished second; +999 rounds up, so zero never shows too early.
         v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() + left.boundary - now + 999, null, true);
 
-        boolean dateLine = e.showDate && !compact && heightDp >= 130;
+        boolean dateLine = (e.showDate || e.percent) && !compact && heightDp >= 130;
         v.setViewVisibility(R.id.date, dateLine ? View.VISIBLE : View.GONE);
         if (dateLine) {
-            v.setTextViewText(R.id.date, DateFormat.format(textWidth < 190 ? "d MMM, HH:mm" : "d MMMM yyyy, HH:mm", end));
+            String line = e.showDate
+                    ? DateFormat.format(textWidth < 190 ? "d MMM, HH:mm" : "d MMMM yyyy, HH:mm", end).toString() : "";
+            if (e.percent) line += (line.isEmpty() ? "пройдено " : " · ") + (int) (e.fraction(now) * 100) + "%";
+            v.setTextViewText(R.id.date, line);
         }
         return v;
     }
@@ -179,10 +203,14 @@ public class Widget extends AppWidgetProvider {
     private static void schedule(Context c, Event e, int id) {
         long now = System.currentTimeMillis();
         TimeZone zone = TimeZone.getDefault();
+        Alerts.schedule(c, e, id);
         long next;
         long delay = 20;
-        if (e.arrived(now)) {
-            if (!e.yearly) return;
+        if (e.countingUp(now)) {
+            next = e.date + ((now - e.date) / Countdown.DAY + 1) * Countdown.DAY;
+        } else if (e.arrived(now)) {
+            // A passed one-off only needs waking again to change the background.
+            if (!e.yearly && !e.daily) return;
             next = Countdown.nextMidnight(now, zone);
         } else {
             long end = e.target(now);
@@ -191,6 +219,7 @@ public class Widget extends AppWidgetProvider {
             // Between two days, let "00:00" stay for its second before the next day starts.
             if (next < end) delay = 990;
         }
+        if (e.daily) next = Math.min(next, Countdown.nextMidnight(now, zone));
         next = Math.max(next + delay, now + 20);
 
         AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
@@ -217,6 +246,10 @@ public class Widget extends AppWidgetProvider {
     public void onReceive(Context c, Intent i) {
         super.onReceive(c, i);
         String a = i.getAction();
+        if (Alerts.FINISH.equals(a) || Alerts.REMIND.equals(a)) {
+            Alerts.show(c, i);
+            return;
+        }
         if (ACTION.equals(a) || Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_TIME_CHANGED.equals(a)
                 || Intent.ACTION_TIMEZONE_CHANGED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             for (int id : ids(c)) update(c, id);
@@ -228,6 +261,7 @@ public class Widget extends AppWidgetProvider {
         for (int id : ids) {
             Event.prefs(c, id).edit().clear().apply();
             Event.photo(c, id).delete();
+            Alerts.cancel(c, id);
             PendingIntent pending = alarm(c, id, PendingIntent.FLAG_NO_CREATE);
             if (pending != null) {
                 ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(pending);
