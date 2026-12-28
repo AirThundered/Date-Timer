@@ -111,7 +111,8 @@ final class Ui {
     /** Keeps content clear of system bars and the keyboard (mandatory edge-to-edge on Android 15). */
     @SuppressWarnings("deprecation")
     static void screen(Activity a, View root) {
-        root.setBackgroundColor(0xff0c1122);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff151d3b, 0xff0b1020, 0xff0b1020}));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
