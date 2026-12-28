@@ -50,6 +50,16 @@ public class CountdownTest {
         check(Countdown.weekendDays(at(z, 2026, 12, 28, 7), at(z, 2027, 1, 1, 0), z) == 0, "no weekend");
         check(Countdown.weekendDays(at(z, 2026, 12, 28, 7), at(z, 2027, 1, 11, 0), z) == 4, "two weekends");
 
+        // Friday 18:00, asked on Monday 28 December 2026.
+        long friday = at(z, 2026, 1, 2, 18), monday = at(z, 2026, 12, 28, 12);
+        check(Countdown.next(friday, monday, z, Countdown.WEEK) == at(z, 2027, 1, 1, 18), "next week");
+        check(Countdown.previous(friday, monday, z, Countdown.WEEK) == at(z, 2026, 12, 25, 18), "previous week");
+        check(Countdown.next(friday, at(z, 2027, 1, 1, 18), z, Countdown.WEEK) == at(z, 2027, 1, 8, 18), "on the moment");
+        long last = at(z, 2026, 1, 31, 9);
+        check(Countdown.next(last, at(z, 2027, 2, 1, 0), z, Countdown.MONTH) == at(z, 2027, 2, 28, 9), "short month");
+        check(Countdown.next(last, at(z, 2027, 2, 28, 10), z, Countdown.MONTH) == at(z, 2027, 3, 31, 9), "after short month");
+        check(Countdown.previous(last, at(z, 2027, 1, 1, 0), z, Countdown.MONTH) == at(z, 2026, 12, 31, 9), "previous month");
+
         Random r = new Random(1);
         long start = at(z, 2026, 1, 1, 0);
         for (int i = 0; i < 20_000; i++) {

@@ -68,6 +68,60 @@ final class Countdown {
         return t <= now ? t : inYear(base, year - 1, zone);
     }
 
+    static final int YEAR = 0, MONTH = 1, WEEK = 2;
+
+    /** First occurrence after now of an event that repeats with the given period. */
+    static long next(long base, long now, TimeZone zone, int period) {
+        if (period == WEEK) return weekly(base, now, zone, 0);
+        if (period == MONTH) {
+            long t = inMonth(base, now, 0, zone);
+            return t > now ? t : inMonth(base, now, 1, zone);
+        }
+        return nextYearly(base, now, zone);
+    }
+
+    /** Last occurrence that is not after now. */
+    static long previous(long base, long now, TimeZone zone, int period) {
+        if (period == WEEK) return weekly(base, now, zone, -7);
+        if (period == MONTH) {
+            long t = inMonth(base, now, 0, zone);
+            return t <= now ? t : inMonth(base, now, -1, zone);
+        }
+        return previousYearly(base, now, zone);
+    }
+
+    /** The occurrence in the month of now plus offset; day 31 falls back to the last day. */
+    private static long inMonth(long base, long now, int offset, TimeZone zone) {
+        Calendar source = Calendar.getInstance(zone);
+        source.setTimeInMillis(base);
+        Calendar month = Calendar.getInstance(zone);
+        month.setTimeInMillis(now);
+        month.set(Calendar.DAY_OF_MONTH, 1);
+        month.add(Calendar.MONTH, offset);
+        Calendar c = Calendar.getInstance(zone);
+        c.clear();
+        c.set(month.get(Calendar.YEAR), month.get(Calendar.MONTH), 1,
+                source.get(Calendar.HOUR_OF_DAY), source.get(Calendar.MINUTE), source.get(Calendar.SECOND));
+        c.set(Calendar.DAY_OF_MONTH,
+                Math.min(source.get(Calendar.DAY_OF_MONTH), c.getActualMaximum(Calendar.DAY_OF_MONTH)));
+        return c.getTimeInMillis();
+    }
+
+    private static long weekly(long base, long now, TimeZone zone, int shiftDays) {
+        Calendar source = Calendar.getInstance(zone);
+        source.setTimeInMillis(base);
+        Calendar c = Calendar.getInstance(zone);
+        c.setTimeInMillis(now);
+        c.add(Calendar.DAY_OF_MONTH, (source.get(Calendar.DAY_OF_WEEK) - c.get(Calendar.DAY_OF_WEEK) + 7) % 7);
+        c.set(Calendar.HOUR_OF_DAY, source.get(Calendar.HOUR_OF_DAY));
+        c.set(Calendar.MINUTE, source.get(Calendar.MINUTE));
+        c.set(Calendar.SECOND, source.get(Calendar.SECOND));
+        c.set(Calendar.MILLISECOND, 0);
+        if (c.getTimeInMillis() <= now) c.add(Calendar.DAY_OF_MONTH, 7);
+        c.add(Calendar.DAY_OF_MONTH, shiftDays);
+        return c.getTimeInMillis();
+    }
+
     static boolean sameDay(long a, long b, TimeZone zone) {
         Calendar x = Calendar.getInstance(zone), y = Calendar.getInstance(zone);
         x.setTimeInMillis(a);

@@ -18,9 +18,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
-import android.text.SpannableString;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.RelativeSizeSpan;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.view.Gravity;
@@ -57,12 +54,13 @@ public class Settings extends Activity {
     private long savedDate;
     private boolean isNew;
     private FrameLayout preview;
-    private Button dateButton, timeButton;
+    private TextView dateValue, timeValue, repeatValue;
+    private View anniversaryBlock;
+    private int shape;
     private LinearLayout themes, textColors, photoControls;
     private EditText nameField;
     private String original;
     private int tab;
-    private Switch yearlySwitch;
     private final List<TextView> themeTiles = new ArrayList<>();
     private final List<Integer> tileThemes = new ArrayList<>();
     /** Preview shape in dp; 0 means the widget's real size. */
@@ -93,6 +91,8 @@ public class Settings extends Activity {
             event = Event.fromBundle(state);
         }
         tab = state == null ? 0 : state.getInt("tab");
+        shape = state == null ? 0 : state.getInt("shape");
+        applyShape(shape);
         original = state == null ? event.signature() : state.getString("original");
         build();
         render();
@@ -118,20 +118,29 @@ public class Settings extends Activity {
         LinearLayout root = Ui.column(this);
         int pad = Ui.dp(this, 16);
 
-        TextView heading = Ui.title(this, isNew ? "Новый таймер" : "Настройка таймера", 22);
-        heading.setPadding(pad + Ui.dp(this, 4), Ui.dp(this, 12), pad, 0);
-        root.addView(heading);
+        // Top bar: close, title, done.
+        LinearLayout bar = row();
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), pad, 0);
+        TextView close = Ui.text(this, "✕", 22, Ui.TEXT);
+        close.setGravity(Gravity.CENTER);
+        close.setContentDescription("Закрыть");
+        close.setOnClickListener(v -> onBackPressed());
+        bar.addView(close, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+        TextView heading = Ui.title(this, isNew ? "Новый таймер" : "Настройка", 20);
+        bar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(Ui.button(this, "Готово", true, v -> save()), new LinearLayout.LayoutParams(-2, -2));
+        root.addView(bar);
 
         preview = new FrameLayout(this);
         preview.setBackground(Ui.rounded(this, 0xff060a16, 24));
-        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 180));
-        previewParams.setMargins(pad, Ui.dp(this, 10), pad, Ui.dp(this, 8));
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 172));
+        previewParams.setMargins(pad, Ui.dp(this, 8), pad, Ui.dp(this, 8));
         root.addView(preview, previewParams);
 
-        LinearLayout shapes = choice(new String[]{"Мой", "Полоска", "Широкий", "Квадрат", "Высокий"}, 0, i -> {
-            int[][] sizes = {{0, 0}, {320, 70}, {320, 150}, {180, 180}, {120, 180}};
-            previewWidth = sizes[i][0];
-            previewHeight = sizes[i][1];
+        LinearLayout shapes = choice(new String[]{"Мой", "Полоска", "Широкий", "Квадрат", "Высокий"}, shape, i -> {
+            shape = i;
+            applyShape(i);
             render();
         });
         LinearLayout.LayoutParams shapeParams = new LinearLayout.LayoutParams(-1, -2);
@@ -142,52 +151,96 @@ public class Settings extends Activity {
         LinearLayout content = Ui.column(this);
         content.setPadding(pad, 0, pad, pad);
         scroll.addView(content);
-
-        LinearLayout date = Ui.column(this), view = Ui.column(this), more = Ui.column(this);
-        LinearLayout[] pages = {date, view, more};
-        LinearLayout tabs = choice(new String[]{"📅 Дата", "🎨 Вид", "⚙️ Ещё"}, tab, i -> {
-            tab = i;
-            for (int j = 0; j < pages.length; j++) pages[j].setVisibility(j == i ? View.VISIBLE : View.GONE);
-            scroll.scrollTo(0, 0);
-        });
-        LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(-1, -2);
-        tabParams.setMargins(pad, Ui.dp(this, 8), pad, 0);
-        root.addView(tabs, tabParams);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout[] pages = {Ui.column(this), Ui.column(this), Ui.column(this), Ui.column(this)};
         for (int j = 0; j < pages.length; j++) {
             pages[j].setVisibility(j == tab ? View.VISIBLE : View.GONE);
             Ui.add(content, pages[j], 0);
         }
+        eventPage(pages[0]);
+        backgroundPage(pages[1]);
+        stylePage(pages[2]);
+        morePage(pages[3]);
+        root.addView(navigation(pages, scroll));
+        Ui.screen(this, root);
+    }
 
-        LinearLayout what = Ui.card(this, date, "Название");
-        EditText name = field(event.name, "Название события");
-        nameField = name;
-        name.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            public void afterTextChanged(Editable s) {
-                event.name = s.toString();
-                render();
-            }
-        });
-        Ui.add(what, name, 8);
+    /** Bottom tabs, within reach of the thumb. */
+    private LinearLayout navigation(LinearLayout[] pages, ScrollView scroll) {
+        String[] labels = {"🗓\nСобытие", "🖼\nФон", "✨\nСтиль", "🔔\nЕщё"};
+        LinearLayout nav = row();
+        nav.setBackgroundColor(Ui.CARD);
+        nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+        TextView[] items = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            TextView t = Ui.text(this, labels[i], 12, Ui.TEXT);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+            t.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                tab = index;
+                for (int j = 0; j < pages.length; j++) {
+                    pages[j].setVisibility(j == index ? View.VISIBLE : View.GONE);
+                    mark(items[j], j == index);
+                }
+                scroll.scrollTo(0, 0);
+            });
+            items[i] = t;
+            mark(t, i == tab);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
+            nav.addView(t, lp);
+        }
+        return nav;
+    }
 
-        LinearLayout when = Ui.card(this, date, "Когда");
-        dateButton = bigField(v -> pickDate());
-        Ui.add(when, dateButton, 10);
-        timeButton = bigField(v -> pickTime());
-        Ui.add(when, timeButton, 8);
-        yearlySwitch = toggle(when, "Повторять каждый год", event.yearly, on -> event.yearly = on);
+    private void mark(TextView item, boolean on) {
+        item.setBackground(Ui.rounded(this, on ? 0x338ab4ff : 0, 16));
+        item.setTextColor(on ? Ui.ACCENT : Ui.MUTED);
+    }
 
-        toggle(when, "Считать годы (день рождения, годовщина)", event.anniversary, on -> event.anniversary = on);
-        Ui.add(when, Ui.text(this, "Для этого выбери в дате год, с которого всё началось.", 13, Ui.MUTED), 4);
+    private void applyShape(int index) {
+        int[][] sizes = {{0, 0}, {320, 70}, {320, 150}, {180, 180}, {120, 180}};
+        previewWidth = sizes[index][0];
+        previewHeight = sizes[index][1];
+    }
 
-        LinearLayout quick = Ui.card(this, date, "Быстрый выбор");
-        LinearLayout presets = row();
-        weighted(presets, Ui.button(this, "Шаблоны", false, v -> pickTemplate()), 1);
-        weighted(presets, Ui.button(this, "Через…", false, v -> pickOffset()), 1);
-        Ui.add(quick, presets, 10);
+    // Pages
+
+    private static final String[] ICONS = {"🎄", "🎂", "☀️", "🏖️", "🎓", "🎒", "💰", "🎉", "❤️", "✈️", "🎮", "⚽",
+            "🎸", "🚗", "🏠", "💼", "📚", "🔥", "⭐", "🎩"};
+
+    private void eventPage(LinearLayout page) {
+        LinearLayout what = Ui.card(this, page, null);
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(Ui.button(this, "😀", false, v -> pickIcon()),
+                new LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 52)));
+        nameField = field(event.name, "Название события");
+        nameField.addTextChangedListener(watch(text -> {
+            event.name = text;
+            render();
+        }));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.leftMargin = Ui.dp(this, 8);
+        line.addView(nameField, lp);
+        Ui.add(what, line, 0);
+
+        LinearLayout when = Ui.card(this, page, "Когда");
+        dateValue = setting(when, "📅", "Дата", v -> pickDate());
+        timeValue = setting(when, "⏰", "Время", v -> pickTime());
+        repeatValue = setting(when, "🔁", "Повтор", v -> pickRepeat());
+        LinearLayout years = Ui.column(this);
+        toggle(years, "Считать годы (сколько исполнится)", event.anniversary, on -> event.anniversary = on);
+        Ui.add(years, Ui.text(this, "Выбери в дате год, с которого всё началось.", 13, Ui.MUTED), 0);
+        anniversaryBlock = years;
+        Ui.add(when, years, 4);
+
+        LinearLayout quick = Ui.card(this, page, "Через сколько");
         LinearLayout chips = row();
+        chip(chips, "Своё…", v -> pickOffset());
         chip(chips, "+1 час", v -> fromNow(0, 0, 1, 0));
         chip(chips, "+1 день", v -> inDays(1));
         chip(chips, "+7 дней", v -> inDays(7));
@@ -195,108 +248,253 @@ public class Settings extends Activity {
         chip(chips, "+100 дней", v -> inDays(100));
         chip(chips, "+1 год", v -> fromNow(12, 0, 0, 0));
         Ui.add(quick, scrolling(chips), 10);
-        Ui.add(date, Ui.button(this, "Точный отсчёт с миллисекундами", false, v -> startActivity(
-                new Intent(this, PreciseActivity.class).putExtras(event.toBundle())
-                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))), 12);
 
-        LinearLayout look = Ui.card(this, view, "Фон");
-        Ui.add(look, Ui.button(this, "🎲 Случайный фон", false, v -> randomTheme()), 10);
-        toggle(look, "Новый фон каждый день", event.daily, on -> event.daily = on);
-        Ui.add(look, Ui.button(this, "Взять оформление у другого таймера", false, v -> copyStyle()), 8);
-        themes = row();
-        Ui.add(look, themes, 10);
-        Ui.add(look, Ui.text(this, "Цвет текста", 14, Ui.MUTED), 14);
-        textColors = row();
-        Ui.add(look, scrolling(textColors), 6);
-        fillThemes();
-        fillTextColors();
+        LinearLayout ready = Ui.card(this, page, "Готовые события");
+        grid(ready, new String[]{"🎄 Новый год", "☀️ Лето", "🎒 1 сентября", "🎂 День рождения",
+                "🎉 Пятница 18:00", "💰 Зарплата"}, this::template);
+    }
 
-        LinearLayout style = Ui.card(this, view, "Внешний вид");
-        toggle(style, "Плитки под цифрами", event.tiles, on -> event.tiles = on);
-        slider(style, "Размер текста", 70, 140, event.textScale, value -> event.textScale = value);
-        slider(style, "Затемнение фона", 0, 80, event.dim, value -> event.dim = value);
-        Ui.add(style, Ui.text(this, "Где текст (для широких виджетов)", 14, Ui.MUTED), 12);
-        Ui.add(style, choice(new String[]{"Авто", "Слева", "Центр", "Справа"}, event.align, i -> {
-            event.align = i;
-            render();
-        }), 6);
-        photoControls = Ui.column(this);
-        slider(photoControls, "Фото: что видно по горизонтали", 0, 100, event.focusX, value -> event.focusX = value);
-        slider(photoControls, "Фото: что видно по вертикали", 0, 100, event.focusY, value -> event.focusY = value);
+    private void backgroundPage(LinearLayout page) {
+        LinearLayout tools = Ui.card(this, page, null);
+        LinearLayout buttons = row();
+        weighted(buttons, Ui.button(this, "🎲 Случайный", false, v -> randomTheme()), 1);
+        weighted(buttons, Ui.button(this, "📋 С другого", false, v -> copyStyle()), 1);
+        Ui.add(tools, buttons, 0);
+        toggle(tools, "Новый фон каждый день", event.daily, on -> event.daily = on);
+
+        photoControls = Ui.card(this, page, "Кадрирование фото");
+        slider(photoControls, "По горизонтали", 0, 100, event.focusX, value -> event.focusX = value);
+        slider(photoControls, "По вертикали", 0, 100, event.focusY, value -> event.focusY = value);
         photoControls.setVisibility(event.theme == Theme.PHOTO ? View.VISIBLE : View.GONE);
-        Ui.add(style, photoControls, 0);
 
-        LinearLayout show = Ui.card(this, more, "Что показывать");
+        LinearLayout look = Ui.card(this, page, "Все фоны");
+        themes = Ui.column(this);
+        Ui.add(look, themes, 10);
+        fillThemes();
+    }
+
+    private void stylePage(LinearLayout page) {
+        LinearLayout show = Ui.card(this, page, "Формат");
         int[] formats = {Event.MONTHS, Event.WEEKS, Event.DAYS, Event.HOURS};
         int selected = 0;
         for (int i = 0; i < formats.length; i++) if (formats[i] == event.units) selected = i;
         Ui.add(show, choice(new String[]{"Месяцы", "Недели", "Дни", "Часы"}, selected, i -> {
             event.units = formats[i];
             render();
-        }), 8);
-        toggle(show, "Полоску прогресса", event.progress, on -> event.progress = on);
-        toggle(show, "Дату события", event.showDate, on -> event.showDate = on);
+        }), 10);
+        toggle(show, "Дата события", event.showDate, on -> event.showDate = on);
+        toggle(show, "Полоска прогресса", event.progress, on -> event.progress = on);
         toggle(show, "Процент пройденного", event.percent, on -> event.percent = on);
-        Ui.add(show, Ui.text(this, "Дополнительный счётчик", 14, Ui.MUTED), 10);
-        Ui.add(show, choice(new String[]{"Нет", "Сколько снов", "Выходные"}, event.info, i -> {
+        toggle(show, "Плитки под цифрами", event.tiles, on -> event.tiles = on);
+        Ui.add(show, Ui.text(this, "Дополнительно", 14, Ui.MUTED), 10);
+        Ui.add(show, choice(new String[]{"Ничего", "Сколько снов", "Выходные"}, event.info, i -> {
             event.info = i;
             render();
         }), 6);
-        Ui.add(show, Ui.text(this, "Текст сам уменьшается и переносится под размер виджета. На совсем маленьком часть подписей скрывается.", 13, Ui.MUTED), 8);
-        EditText finish = field(event.finishText, "Надпись в конце (Дождались! 🎉)");
-        finish.addTextChangedListener(new TextWatcher() {
+
+        LinearLayout text = Ui.card(this, page, "Текст");
+        slider(text, "Размер", 70, 140, event.textScale, value -> event.textScale = value);
+        Ui.add(text, Ui.text(this, "Цвет", 14, Ui.MUTED), 12);
+        textColors = row();
+        Ui.add(text, scrolling(textColors), 6);
+        fillTextColors();
+        Ui.add(text, Ui.text(this, "Положение на широком виджете", 14, Ui.MUTED), 14);
+        Ui.add(text, choice(new String[]{"Авто", "Слева", "Центр", "Справа"}, event.align, i -> {
+            event.align = i;
+            render();
+        }), 6);
+        slider(text, "Затемнение фона", 0, 80, event.dim, value -> event.dim = value);
+        Ui.add(text, Ui.button(this, "Сбросить стиль", false, v -> resetStyle()), 12);
+    }
+
+    private void morePage(LinearLayout page) {
+        LinearLayout alerts = Ui.card(this, page, "Напоминания");
+        alert(alerts, "Когда наступит", event.notify, on -> event.notify = on);
+        alert(alerts, "За час", event.remindHour, on -> event.remindHour = on);
+        alert(alerts, "За сутки", event.remind, on -> event.remind = on);
+        alert(alerts, "За неделю", event.remindWeek, on -> event.remindWeek = on);
+        alert(alerts, "Отсчёт всегда в шторке", event.pinned, on -> event.pinned = on);
+
+        LinearLayout after = Ui.card(this, page, "Когда время вышло");
+        toggle(after, "Считать, сколько прошло", event.countUp, on -> event.countUp = on);
+        Ui.add(after, Ui.text(this, "Только без повтора. Дату можно выбрать и в прошлом.", 13, Ui.MUTED), 0);
+        EditText finish = field(event.finishText, "Надпись (Дождались! 🎉)");
+        finish.addTextChangedListener(watch(value -> event.finishText = value.trim()));
+        Ui.add(after, finish, 10);
+
+        LinearLayout tap = Ui.card(this, page, "Нажатие на виджет открывает");
+        Ui.add(tap, choice(new String[]{"Настройки", "Точный отсчёт"}, event.tapPrecise ? 1 : 0,
+                i -> event.tapPrecise = i == 1), 10);
+
+        LinearLayout actions = Ui.card(this, page, null);
+        Ui.add(actions, Ui.button(this, "⏱ Точный отсчёт с миллисекундами", false, v -> startActivity(
+                new Intent(this, PreciseActivity.class).putExtras(event.toBundle())
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))), 0);
+        Ui.add(actions, Ui.button(this, "📤 Поделиться", false,
+                v -> Ui.share(this, event, event.target(System.currentTimeMillis()))), 8);
+    }
+
+    // Building blocks
+
+    /** A tappable line: icon, name of the setting, its value. Returns the value view. */
+    private TextView setting(LinearLayout parent, String icon, String label, View.OnClickListener click) {
+        LinearLayout line = row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setBackground(Ui.rounded(this, Ui.FIELD, 16));
+        line.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        line.setMinimumHeight(Ui.dp(this, 60));
+        line.addView(Ui.text(this, icon, 22, Ui.TEXT), new LinearLayout.LayoutParams(Ui.dp(this, 40), -2));
+        LinearLayout texts = Ui.column(this);
+        Ui.add(texts, Ui.text(this, label, 12, Ui.MUTED), 0);
+        TextView value = Ui.text(this, "", 17, Ui.TEXT);
+        Ui.add(texts, value, 0);
+        line.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(Ui.text(this, "›", 24, Ui.MUTED));
+        line.setOnClickListener(click);
+        Ui.add(parent, line, 8);
+        return value;
+    }
+
+    /** Two equal tiles per row. */
+    private void grid(LinearLayout parent, String[] labels, IntConsumer click) {
+        LinearLayout current = null;
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            if (i % 2 == 0) {
+                current = row();
+                Ui.add(parent, current, 8);
+            }
+            weighted(current, Ui.button(this, labels[i], false, v -> click.accept(index)), 1);
+        }
+    }
+
+    private void alert(LinearLayout parent, String label, boolean on, Toggle change) {
+        toggle(parent, label, on, checked -> {
+            change.set(checked);
+            if (checked) askToNotify();
+        });
+    }
+
+    private TextWatcher watch(java.util.function.Consumer<String> change) {
+        return new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) { }
             public void afterTextChanged(Editable s) {
-                event.finishText = s.toString().trim();
+                change.accept(s.toString());
             }
-        });
-        Ui.add(show, finish, 10);
+        };
+    }
 
-        LinearLayout tap = Ui.card(this, more, "Нажатие на виджет");
-        Ui.add(tap, choice(new String[]{"Настройки", "Точный отсчёт"}, event.tapPrecise ? 1 : 0,
-                i -> event.tapPrecise = i == 1), 8);
+    private void pickIcon() {
+        LinearLayout box = Ui.column(this);
+        int pad = Ui.dp(this, 16);
+        box.setPadding(pad, pad, pad, pad);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Значок").setView(box).create();
+        LinearLayout current = null;
+        for (int i = 0; i < ICONS.length; i++) {
+            final String icon = ICONS[i];
+            if (i % 5 == 0) {
+                current = row();
+                Ui.add(box, current, 4);
+            }
+            TextView t = Ui.text(this, icon, 26, Ui.TEXT);
+            t.setGravity(Gravity.CENTER);
+            t.setOnClickListener(v -> {
+                nameField.setText(icon + " " + withoutIcon(event.name));
+                dialog.dismiss();
+            });
+            current.addView(t, new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1));
+        }
+        dialog.show();
+    }
 
-        LinearLayout alerts = Ui.card(this, more, "Напоминания");
-        toggle(alerts, "Уведомить, когда наступит", event.notify, on -> {
-            event.notify = on;
-            if (on) askToNotify();
-        });
-        toggle(alerts, "Напомнить за неделю", event.remindWeek, on -> {
-            event.remindWeek = on;
-            if (on) askToNotify();
-        });
-        toggle(alerts, "Напомнить за час", event.remindHour, on -> {
-            event.remindHour = on;
-            if (on) askToNotify();
-        });
-        toggle(alerts, "Отсчёт всегда в шторке", event.pinned, on -> {
-            event.pinned = on;
-            if (on) askToNotify();
-        });
-        toggle(alerts, "Напомнить за сутки", event.remind, on -> {
-            event.remind = on;
-            if (on) askToNotify();
-        });
-        toggle(alerts, "Потом считать, сколько прошло", event.countUp, on -> event.countUp = on);
-        Ui.add(alerts, Ui.text(this, "Счёт прошедшего времени работает для разовых событий, в том числе с датой в прошлом.",
-                13, Ui.MUTED), 4);
+    private static String withoutIcon(String name) {
+        for (String icon : ICONS) {
+            if (name.startsWith(icon)) return name.substring(icon.length()).trim();
+        }
+        return name;
+    }
 
-        Button save = Ui.button(this, "Сохранить", true, v -> save());
-        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(-1, -2);
-        saveParams.setMargins(pad, Ui.dp(this, 8), pad, Ui.dp(this, 12));
-        root.addView(save, saveParams);
-        Ui.screen(this, root);
+    private static final String[] REPEATS = {"Не повторять", "Каждую неделю", "Каждый месяц", "Каждый год"};
+
+    private int repeatIndex() {
+        if (!event.yearly) return 0;
+        return event.period == Countdown.WEEK ? 1 : event.period == Countdown.MONTH ? 2 : 3;
+    }
+
+    private void pickRepeat() {
+        new AlertDialog.Builder(this)
+                .setTitle("Повтор")
+                .setSingleChoiceItems(REPEATS, repeatIndex(), (dialog, which) -> {
+                    event.yearly = which != 0;
+                    if (which != 0) {
+                        event.period = which == 1 ? Countdown.WEEK : which == 2 ? Countdown.MONTH : Countdown.YEAR;
+                    }
+                    dialog.dismiss();
+                    render();
+                })
+                .show();
+    }
+
+    private void template(int which) {
+        Calendar now = Calendar.getInstance();
+        if (which == 0) applyTemplate("🎄 Новый год", date(now.get(Calendar.YEAR), Calendar.JANUARY, 1, 0), Countdown.YEAR);
+        if (which == 1) applyTemplate("☀️ Лето", date(now.get(Calendar.YEAR), Calendar.JUNE, 1, 0), Countdown.YEAR);
+        if (which == 2) applyTemplate("🎒 1 сентября", date(now.get(Calendar.YEAR), Calendar.SEPTEMBER, 1, 0), Countdown.YEAR);
+        if (which == 3 || which == 5) {
+            new DatePickerDialog(this, (view, year, month, day) -> {
+                if (which == 3) {
+                    event.anniversary = true;
+                    applyTemplate("🎂 День рождения", date(year, month, day, 0), Countdown.YEAR);
+                    build();
+                    render();
+                } else {
+                    applyTemplate("💰 Зарплата", date(year, month, day, 0), Countdown.MONTH);
+                }
+            }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show();
+        }
+        if (which == 4) {
+            Calendar friday = date(now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH), 18);
+            while (friday.get(Calendar.DAY_OF_WEEK) != Calendar.FRIDAY) friday.add(Calendar.DAY_OF_MONTH, 1);
+            applyTemplate("🎉 Пятница", friday, Countdown.WEEK);
+        }
+    }
+
+    private static Calendar date(int year, int month, int day, int hour) {
+        Calendar c = Calendar.getInstance();
+        c.clear();
+        c.set(year, month, day, hour, 0, 0);
+        return c;
+    }
+
+    private void applyTemplate(String title, Calendar when, int period) {
+        event.date = when.getTimeInMillis();
+        event.yearly = true;
+        event.period = period;
+        nameField.setText(title);
+        render();
+    }
+
+    private void resetStyle() {
+        event.textColor = 0;
+        event.textScale = 100;
+        event.dim = 0;
+        event.align = Event.AUTO;
+        event.tiles = true;
+        build();
+        render();
     }
 
     private void render() {
         long now = System.currentTimeMillis();
         long shown = event.yearly ? event.target(now) : event.date;
-        dateButton.setText(labelled("Дата", DateFormat.format("d MMMM yyyy, EEEE", shown)));
-        timeButton.setText(labelled("Время", DateFormat.format("HH:mm:ss", shown)));
+        dateValue.setText(DateFormat.format("d MMMM yyyy, EEEE", shown));
+        timeValue.setText(DateFormat.format("HH:mm:ss", shown));
+        repeatValue.setText(REPEATS[repeatIndex()]);
+        anniversaryBlock.setVisibility(repeatIndex() == 3 ? View.VISIBLE : View.GONE);
         int[] real = Widget.size(this, id);
         int width = Math.min(Ui.previewWidth(this), previewWidth > 0 ? previewWidth : real[0]);
-        int height = Math.min(180, previewHeight > 0 ? previewHeight : real[1]);
+        int height = Math.min(172, previewHeight > 0 ? previewHeight : real[1]);
         preview.removeAllViews();
         preview.addView(Widget.views(this, event, id, width, height).apply(getApplicationContext(), preview),
                 new FrameLayout.LayoutParams(Ui.dp(this, width), Ui.dp(this, height), Gravity.CENTER));
@@ -329,32 +527,6 @@ public class Settings extends Activity {
             Toast.makeText(this, "Без разрешения уведомления не придут. Включить можно в настройках телефона.",
                     Toast.LENGTH_LONG).show();
         }
-    }
-
-    private void pickTemplate() {
-        String[] names = {"Новый год", "Начало лета", "1 сентября", "День рождения…"};
-        new AlertDialog.Builder(this).setItems(names, (d, which) -> {
-            if (which == 0) applyTemplate("Новый год", Calendar.JANUARY, 1);
-            if (which == 1) applyTemplate("Лето", Calendar.JUNE, 1);
-            if (which == 2) applyTemplate("1 сентября", Calendar.SEPTEMBER, 1);
-            if (which == 3) {
-                Calendar now = Calendar.getInstance();
-                new DatePickerDialog(this, (view, year, month, day) -> applyTemplate("День рождения", month, day),
-                        now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show();
-            }
-        }).show();
-    }
-
-    private void applyTemplate(String title, int month, int day) {
-        Calendar c = Calendar.getInstance();
-        int year = c.get(Calendar.YEAR);
-        c.clear();
-        // 2028 is a leap year, so 29 February survives; the yearly rule handles other years.
-        c.set(month == Calendar.FEBRUARY && day == 29 ? 2028 : year, month, day);
-        event.date = c.getTimeInMillis();
-        nameField.setText(title);
-        yearlySwitch.setChecked(true);
-        render();
     }
 
     private void copyStyle() {
@@ -393,22 +565,6 @@ public class Settings extends Activity {
             build();
             render();
         }).show();
-    }
-
-    private Button bigField(View.OnClickListener click) {
-        Button b = Ui.button(this, "", false, click);
-        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        b.setTextSize(19);
-        b.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
-        return b;
-    }
-
-    /** A small grey caption above a large value. */
-    private CharSequence labelled(String caption, CharSequence value) {
-        SpannableString s = new SpannableString(caption + "\n" + value);
-        s.setSpan(new RelativeSizeSpan(0.68f), 0, caption.length(), 0);
-        s.setSpan(new ForegroundColorSpan(Ui.MUTED), 0, caption.length(), 0);
-        return s;
     }
 
     private void chip(LinearLayout row, String label, View.OnClickListener click) {
@@ -482,7 +638,7 @@ public class Settings extends Activity {
         shift(Calendar.getInstance(), months, days, hours, minutes);
     }
 
-    /** A relative date is a one-off, so yearly repeating is switched off. */
+    /** A relative date is a one-off, so repeating is switched off. */
     private void shift(Calendar c, int months, int days, int hours, int minutes) {
         c.add(Calendar.MONTH, months);
         c.add(Calendar.DAY_OF_MONTH, days);
@@ -491,7 +647,6 @@ public class Settings extends Activity {
         c.set(Calendar.MILLISECOND, 0);
         event.date = c.getTimeInMillis();
         event.yearly = false;
-        yearlySwitch.setChecked(false);
         render();
     }
 
@@ -530,7 +685,6 @@ public class Settings extends Activity {
         themes.removeAllViews();
         themeTiles.clear();
         tileThemes.clear();
-        themes.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < Theme.NAMES.length; i++) {
             final int index = i;
             Event sample = new Event();
@@ -555,7 +709,7 @@ public class Settings extends Activity {
     /** Three tiles per row. */
     private void tile(String label, Event sample, Runnable click) {
         int width = (Ui.previewWidth(this) - 48) / 3;
-        Bitmap art = Theme.art(this, sample, id, Ui.dp(this, width), Ui.dp(this, 68), Ui.dp(this, 14), -1, 0.5f);
+        Bitmap art = Theme.art(this, sample, id, Ui.dp(this, width), Ui.dp(this, 80), Ui.dp(this, 14), -1, 0.5f);
         TextView t = Ui.text(this, label, 12, Theme.textColor(sample));
         t.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         t.setPadding(4, 0, 4, Ui.dp(this, 6));
@@ -565,7 +719,7 @@ public class Settings extends Activity {
         t.setOnClickListener(v -> click.run());
         if (themeTiles.size() % 3 == 0) Ui.add(themes, row(), themeTiles.isEmpty() ? 0 : 8);
         LinearLayout current = (LinearLayout) themes.getChildAt(themes.getChildCount() - 1);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, width), Ui.dp(this, 68));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, width), Ui.dp(this, 80));
         lp.rightMargin = Ui.dp(this, 8);
         current.addView(t, lp);
         themeTiles.add(t);
@@ -746,6 +900,7 @@ public class Settings extends Activity {
         state.putAll(event.toBundle());
         state.putString("original", original);
         state.putInt("tab", tab);
+        state.putInt("shape", shape);
     }
 
     @Override
@@ -792,7 +947,6 @@ public class Settings extends Activity {
         void set(boolean on);
     }
 
-    /** A row of buttons of which one is selected. */
     /** A segmented control: one of several options is selected. */
     private LinearLayout choice(String[] labels, int selected, IntConsumer change) {
         LinearLayout r = row();

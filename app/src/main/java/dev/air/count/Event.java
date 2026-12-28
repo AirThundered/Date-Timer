@@ -13,6 +13,8 @@ final class Event {
     String name = "Новый год";
     long date = newYear();
     boolean yearly = true;
+    /** How often a repeating event comes back (Countdown.YEAR, MONTH or WEEK); "yearly" means "repeats". */
+    int period = Countdown.YEAR;
     static final int MONTHS = 0, DAYS = 1, HOURS = 2, WEEKS = 3;
     static final int AUTO = 0, LEFT = 1, CENTER = 2, RIGHT = 3;
 
@@ -81,6 +83,7 @@ final class Event {
         e.tapPrecise = p.getBoolean("tapPrecise", false);
         e.tiles = p.getBoolean("tiles", true);
         e.info = p.getInt("info", NO_INFO);
+        e.period = p.getInt("period", Countdown.YEAR);
         e.pinned = p.getBoolean("pinned", false);
         e.remindWeek = p.getBoolean("remindWeek", false);
         e.remindHour = p.getBoolean("remindHour", false);
@@ -108,7 +111,7 @@ final class Event {
                 .putInt("focusX", focusX).putInt("focusY", focusY).putString("finishText", finishText)
                 .putBoolean("notify", notify).putBoolean("remind", remind).putBoolean("countUp", countUp)
                 .putBoolean("percent", percent).putBoolean("daily", daily)
-                .putBoolean("tapPrecise", tapPrecise).putBoolean("tiles", tiles).putInt("info", info)
+                .putBoolean("tapPrecise", tapPrecise).putBoolean("tiles", tiles).putInt("info", info).putInt("period", period)
                 .putBoolean("pinned", pinned).putBoolean("remindWeek", remindWeek)
                 .putBoolean("remindHour", remindHour).putBoolean("anniversary", anniversary).putBoolean("progress", progress).putBoolean("showDate", showDate)
                 .putInt("theme", theme).putInt("bg", background).putInt("textColor", textColor)
@@ -125,6 +128,7 @@ final class Event {
         b.putString("finishText", finishText);
         b.putBooleanArray("extra", new boolean[]{notify, remind, countUp, percent, daily, tapPrecise, tiles});
         b.putInt("info", info);
+        b.putInt("period", period);
         b.putBooleanArray("v25", new boolean[]{pinned, remindWeek, remindHour, anniversary});
         b.putIntArray("look", new int[]{theme, background, textColor});
         if (pendingPhoto != null) b.putString("photo", pendingPhoto.getPath());
@@ -157,6 +161,7 @@ final class Event {
         e.tapPrecise = x[5];
         e.tiles = x[6];
         e.info = b.getInt("info");
+        e.period = b.getInt("period");
         boolean[] y = b.getBooleanArray("v25");
         if (y != null) {
             e.pinned = y[0];
@@ -176,12 +181,12 @@ final class Event {
     String signature() {
         return name + '|' + date + '|' + yearly + progress + showDate + notify + remind + countUp + percent + daily
                 + '|' + units + ',' + textScale + ',' + dim + ',' + align + ',' + focusX + ',' + focusY
-                + ',' + theme + ',' + background + ',' + textColor + '|' + finishText + '|' + pendingPhoto + tapPrecise + tiles + info + pinned + remindWeek + remindHour + anniversary;
+                + ',' + theme + ',' + background + ',' + textColor + '|' + finishText + '|' + pendingPhoto + tapPrecise + tiles + info + pinned + remindWeek + remindHour + anniversary + period;
     }
 
     /** How many years will have passed at the next (or today's) occurrence; 0 when not applicable. */
     int years(long now) {
-        if (!anniversary || !yearly) return 0;
+        if (!anniversary || !yearly || period != Countdown.YEAR) return 0;
         Calendar first = Calendar.getInstance(), next = Calendar.getInstance();
         first.setTimeInMillis(date);
         next.setTimeInMillis(arrived(now) ? now : target(now));
@@ -195,21 +200,21 @@ final class Event {
 
     /** The moment being counted down to. */
     long target(long now) {
-        return yearly ? Countdown.nextYearly(date, now, TimeZone.getDefault()) : date;
+        return yearly ? Countdown.next(date, now, TimeZone.getDefault(), period) : date;
     }
 
     /** True once a one-off event has passed, and for the rest of the day of a yearly one. */
     boolean arrived(long now) {
         if (!yearly) return date <= now;
         TimeZone zone = TimeZone.getDefault();
-        long last = Countdown.previousYearly(date, now, zone);
+        long last = Countdown.previous(date, now, zone, period);
         // A widget created today must not celebrate an occurrence that was before it existed.
         return last >= created && Countdown.sameDay(last, now, zone);
     }
 
     float fraction(long now) {
         long end = target(now);
-        long start = yearly ? Countdown.previousYearly(date, now, TimeZone.getDefault()) : created;
+        long start = yearly ? Countdown.previous(date, now, TimeZone.getDefault(), period) : created;
         if (end <= start) return 1f;
         return Math.max(0f, Math.min(1f, (now - start) / (float) (end - start)));
     }
