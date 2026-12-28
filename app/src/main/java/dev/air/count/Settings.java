@@ -77,6 +77,11 @@ public class Settings extends Activity {
         }
         setResult(RESULT_CANCELED, result());
         isNew = Event.prefs(this, id).getAll().isEmpty();
+        int copyFrom = getIntent().getIntExtra("copyFrom", 0);
+        if (isNew && copyFrom != 0 && !Event.prefs(this, copyFrom).getAll().isEmpty()) {
+            duplicate(copyFrom);
+            isNew = false;
+        }
         Event stored = Event.load(this, id);
         savedDate = stored.date;
         if (state == null) {
@@ -89,6 +94,22 @@ public class Settings extends Activity {
         original = state == null ? event.signature() : state.getString("original");
         build();
         render();
+    }
+
+    /** Saved right away, so that leaving the screen keeps the copy. */
+    private void duplicate(int source) {
+        Event copy = Event.load(this, source);
+        if (copy.theme == Theme.PHOTO) {
+            try {
+                Files.copy(Event.photo(this, source).toPath(), Event.photo(this, id).toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                Toast.makeText(this, "Не получилось скопировать фото", Toast.LENGTH_SHORT).show();
+            }
+        }
+        copy.save(this, id);
+        Widget.update(this, id);
+        setResult(RESULT_OK, result());
     }
 
     private void build() {
@@ -148,6 +169,9 @@ public class Settings extends Activity {
         timeButton = bigField(v -> pickTime());
         Ui.add(when, timeButton, 8);
         yearlySwitch = toggle(when, "Повторять каждый год", event.yearly, on -> event.yearly = on);
+
+        toggle(when, "Считать годы (день рождения, годовщина)", event.anniversary, on -> event.anniversary = on);
+        Ui.add(when, Ui.text(this, "Для этого выбери в дате год, с которого всё началось.", 13, Ui.MUTED), 4);
 
         LinearLayout quick = Ui.card(this, date, "Быстрый выбор");
         LinearLayout presets = row();
@@ -226,6 +250,18 @@ public class Settings extends Activity {
         LinearLayout alerts = Ui.card(this, more, "Напоминания");
         toggle(alerts, "Уведомить, когда наступит", event.notify, on -> {
             event.notify = on;
+            if (on) askToNotify();
+        });
+        toggle(alerts, "Напомнить за неделю", event.remindWeek, on -> {
+            event.remindWeek = on;
+            if (on) askToNotify();
+        });
+        toggle(alerts, "Напомнить за час", event.remindHour, on -> {
+            event.remindHour = on;
+            if (on) askToNotify();
+        });
+        toggle(alerts, "Отсчёт всегда в шторке", event.pinned, on -> {
+            event.pinned = on;
             if (on) askToNotify();
         });
         toggle(alerts, "Напомнить за сутки", event.remind, on -> {
@@ -381,8 +417,14 @@ public class Settings extends Activity {
         return c;
     }
 
+    private Calendar stored() {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(event.date);
+        return c;
+    }
+
     private void pickDate() {
-        Calendar c = chosen();
+        Calendar c = stored();
         new DatePickerDialog(this, (view, year, month, day) -> {
             c.set(year, month, day);
             event.date = c.getTimeInMillis();
@@ -391,7 +433,7 @@ public class Settings extends Activity {
     }
 
     private void pickTime() {
-        Calendar c = chosen();
+        Calendar c = stored();
         LinearLayout pickers = row();
         pickers.setGravity(Gravity.CENTER);
         NumberPicker hours = picker(pickers, 23, c.get(Calendar.HOUR_OF_DAY));

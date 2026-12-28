@@ -19,6 +19,15 @@ final class Ui {
     static final int CARD = 0xff171f36;
     static final int FIELD = 0xff222c49;
 
+    static void share(Context c, Event e, long end) {
+        long now = System.currentTimeMillis();
+        long rest = Math.abs(end - now);
+        String time = rest / Countdown.DAY + " дн " + rest / 3_600_000 % 24 + " ч " + rest / 60_000 % 60 + " мин";
+        String text = end > now ? "До «" + e.name + "» осталось " + time : "С «" + e.name + "» прошло " + time;
+        c.startActivity(android.content.Intent.createChooser(new android.content.Intent(android.content.Intent.ACTION_SEND)
+                .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null));
+    }
+
     static int dp(Context c, float value) {
         return Math.round(value * c.getResources().getDisplayMetrics().density);
     }

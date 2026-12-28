@@ -27,6 +27,7 @@ final class Event {
     String finishText = "";
     boolean notify, remind, countUp, percent, daily, tapPrecise;
     boolean tiles = true;
+    boolean pinned, remindWeek, remindHour, anniversary;
     static final int NO_INFO = 0, NIGHTS = 1, WEEKENDS = 2;
     int info = NO_INFO;
     boolean progress = true;
@@ -80,6 +81,10 @@ final class Event {
         e.tapPrecise = p.getBoolean("tapPrecise", false);
         e.tiles = p.getBoolean("tiles", true);
         e.info = p.getInt("info", NO_INFO);
+        e.pinned = p.getBoolean("pinned", false);
+        e.remindWeek = p.getBoolean("remindWeek", false);
+        e.remindHour = p.getBoolean("remindHour", false);
+        e.anniversary = p.getBoolean("anniversary", false);
         e.progress = p.getBoolean("progress", true);
         e.showDate = p.getBoolean("showDate", true);
         if (p.contains("yearly")) {
@@ -103,7 +108,9 @@ final class Event {
                 .putInt("focusX", focusX).putInt("focusY", focusY).putString("finishText", finishText)
                 .putBoolean("notify", notify).putBoolean("remind", remind).putBoolean("countUp", countUp)
                 .putBoolean("percent", percent).putBoolean("daily", daily)
-                .putBoolean("tapPrecise", tapPrecise).putBoolean("tiles", tiles).putInt("info", info).putBoolean("progress", progress).putBoolean("showDate", showDate)
+                .putBoolean("tapPrecise", tapPrecise).putBoolean("tiles", tiles).putInt("info", info)
+                .putBoolean("pinned", pinned).putBoolean("remindWeek", remindWeek)
+                .putBoolean("remindHour", remindHour).putBoolean("anniversary", anniversary).putBoolean("progress", progress).putBoolean("showDate", showDate)
                 .putInt("theme", theme).putInt("bg", background).putInt("textColor", textColor)
                 .putLong("created", created).apply();
     }
@@ -118,6 +125,7 @@ final class Event {
         b.putString("finishText", finishText);
         b.putBooleanArray("extra", new boolean[]{notify, remind, countUp, percent, daily, tapPrecise, tiles});
         b.putInt("info", info);
+        b.putBooleanArray("v25", new boolean[]{pinned, remindWeek, remindHour, anniversary});
         b.putIntArray("look", new int[]{theme, background, textColor});
         if (pendingPhoto != null) b.putString("photo", pendingPhoto.getPath());
         return b;
@@ -149,6 +157,13 @@ final class Event {
         e.tapPrecise = x[5];
         e.tiles = x[6];
         e.info = b.getInt("info");
+        boolean[] y = b.getBooleanArray("v25");
+        if (y != null) {
+            e.pinned = y[0];
+            e.remindWeek = y[1];
+            e.remindHour = y[2];
+            e.anniversary = y[3];
+        }
         int[] look = b.getIntArray("look");
         e.theme = look[0];
         e.background = look[1];
@@ -161,7 +176,16 @@ final class Event {
     String signature() {
         return name + '|' + date + '|' + yearly + progress + showDate + notify + remind + countUp + percent + daily
                 + '|' + units + ',' + textScale + ',' + dim + ',' + align + ',' + focusX + ',' + focusY
-                + ',' + theme + ',' + background + ',' + textColor + '|' + finishText + '|' + pendingPhoto + tapPrecise + tiles + info;
+                + ',' + theme + ',' + background + ',' + textColor + '|' + finishText + '|' + pendingPhoto + tapPrecise + tiles + info + pinned + remindWeek + remindHour + anniversary;
+    }
+
+    /** How many years will have passed at the next (or today's) occurrence; 0 when not applicable. */
+    int years(long now) {
+        if (!anniversary || !yearly) return 0;
+        Calendar first = Calendar.getInstance(), next = Calendar.getInstance();
+        first.setTimeInMillis(date);
+        next.setTimeInMillis(arrived(now) ? now : target(now));
+        return Math.max(0, next.get(Calendar.YEAR) - first.get(Calendar.YEAR));
     }
 
     /** True when a passed one-off event should show how long ago it was. */

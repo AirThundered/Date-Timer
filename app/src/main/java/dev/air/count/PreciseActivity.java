@@ -18,6 +18,7 @@ public class PreciseActivity extends Activity {
     private TextView days, clock;
     private Event event;
     private long end;
+    private boolean waiting;
 
     private final Runnable frame = new Runnable() {
         @Override
@@ -31,6 +32,11 @@ public class PreciseActivity extends Activity {
                     : total + " " + Countdown.plural((int) (total % 100), "день", "дня", "дней"));
             clock.setText(String.format(Locale.US, "%02d:%02d:%02d.%03d",
                     rest / 3_600_000 % 24, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000));
+            if (waiting && now >= end) {
+                waiting = false;
+                clock.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                addContentView(new Confetti(PreciseActivity.this), new android.view.ViewGroup.LayoutParams(-1, -1));
+            }
             if (rest > 0 || up) clock.postOnAnimation(this);
         }
     };
@@ -40,6 +46,7 @@ public class PreciseActivity extends Activity {
         super.onCreate(state);
         event = Event.fromBundle(getIntent().getExtras());
         end = state != null ? state.getLong("end") : event.target(System.currentTimeMillis());
+        waiting = end > System.currentTimeMillis();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = Ui.column(this);
@@ -55,7 +62,7 @@ public class PreciseActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             Ui.add(root, t, 12);
         }
-        Ui.add(root, Ui.button(this, "Поделиться", false, v -> share()), 24);
+        Ui.add(root, Ui.button(this, "Поделиться", false, v -> Ui.share(this, event, end)), 24);
         int pad = Ui.dp(this, 16);
         root.setPadding(pad, pad, pad, pad);
         Ui.screen(this, root);
@@ -70,15 +77,6 @@ public class PreciseActivity extends Activity {
             t.setTextColor(color);
             t.setShadowLayer(8, 0, 2, Theme.isLight(color) ? 0xaa000000 : 0xaaffffff);
         }
-    }
-
-    private void share() {
-        long now = System.currentTimeMillis();
-        long rest = Math.abs(end - now);
-        String time = rest / Countdown.DAY + " дн " + rest / 3_600_000 % 24 + " ч " + rest / 60_000 % 60 + " мин";
-        String text = end > now ? "До «" + event.name + "» осталось " + time : "С «" + event.name + "» прошло " + time;
-        startActivity(Intent.createChooser(
-                new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null));
     }
 
     @Override

@@ -88,7 +88,10 @@ public class Widget extends AppWidgetProvider {
             v.setViewVisibility(R.id.numbers, View.GONE);
             v.setViewVisibility(R.id.clock, View.GONE);
             v.setViewVisibility(R.id.date, View.VISIBLE);
-            v.setTextViewText(R.id.date, e.finishText.isEmpty() ? "Дождались! 🎉" : e.finishText);
+            String done = e.finishText.isEmpty() ? "Дождались! 🎉" : e.finishText;
+            int age = e.years(now);
+            if (age > 0) done += "\n" + age + " " + Countdown.plural(age, "год", "года", "лет");
+            v.setTextViewText(R.id.date, done);
             size(v, R.id.date, (compact ? 16 : 24) * scale);
             return v;
         }
@@ -134,7 +137,7 @@ public class Widget extends AppWidgetProvider {
         // Chronometer drops the unfinished second; +999 rounds up, so zero never shows too early.
         v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() + left.boundary - now + 999, null, true);
 
-        boolean dateLine = (e.showDate || e.percent || e.info != Event.NO_INFO) && !compact && heightDp >= 130;
+        boolean dateLine = (e.showDate || e.percent || e.info != Event.NO_INFO || e.years(now) > 0) && !compact && heightDp >= 130;
         v.setViewVisibility(R.id.date, dateLine ? View.VISIBLE : View.GONE);
         if (dateLine) {
             String line = e.showDate
@@ -147,6 +150,10 @@ public class Widget extends AppWidgetProvider {
                 line += (line.isEmpty() ? "" : "\n") + (nights
                         ? n + " " + Countdown.plural(n, "сон", "сна", "снов")
                         : n + " " + Countdown.plural(n, "выходной", "выходных", "выходных"));
+            }
+            int age = e.years(now);
+            if (age > 0) {
+                line += (line.isEmpty() ? "" : "\n") + "исполнится " + age + " " + Countdown.plural(age, "год", "года", "лет");
             }
             v.setTextViewText(R.id.date, line);
         }
@@ -264,7 +271,7 @@ public class Widget extends AppWidgetProvider {
     public void onReceive(Context c, Intent i) {
         super.onReceive(c, i);
         String a = i.getAction();
-        if (Alerts.FINISH.equals(a) || Alerts.REMIND.equals(a)) {
+        if (Alerts.ours(a)) {
             Alerts.show(c, i);
             return;
         }
