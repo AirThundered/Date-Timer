@@ -69,6 +69,62 @@ final class Fit {
         return new Fit(Math.min(wanted, Math.max(0.5f, heightDp / height(numbers, clock, 0))), new ArrayList<>());
     }
 
+    /** Where the clock goes in a one-row widget, and how big the row may be. */
+    static final class Row {
+        final float scale;
+        final boolean clockBelow, shortWords, clock;
+
+        private Row(float scale, boolean clockBelow, boolean shortWords, boolean clock) {
+            this.scale = scale;
+            this.clockBelow = clockBelow;
+            this.shortWords = shortWords;
+            this.clock = clock;
+        }
+    }
+
+    /** Estimated dp width of the number tiles at scale 1, without their fixed padding. */
+    static float tilesText(int[] numbers, String[] words) {
+        float width = 0;
+        for (int i = 0; i < numbers.length; i++) {
+            if (numbers[i] > 0) width += String.valueOf(numbers[i]).length() * 11f + words[i].length() * 6f;
+        }
+        return width;
+    }
+
+    /** Padding, margins and the gap between number and word, which do not scale. */
+    static float tilesFixed(int[] numbers) {
+        float width = 0;
+        for (int n : numbers) if (n > 0) width += 21;
+        return width;
+    }
+
+    static float clockText(int characters) {
+        return characters * 10.5f;
+    }
+
+    /**
+     * @param wanted    preferred text scale
+     * @param available dp of width for the row
+     * @param clockLength number of characters in the running clock
+     */
+    static Row row(int[] numbers, String[] words, String[] shortWords, int clockLength,
+                   float wanted, int available, int heightDp) {
+        float fixed = tilesFixed(numbers), clock = clockText(clockLength);
+        float tiles = tilesText(numbers, words);
+        // Everything side by side.
+        if (tiles * wanted + fixed + clock * wanted + 8 <= available) return new Row(wanted, false, false, true);
+        // Clock on its own line, when the widget is tall enough for one more.
+        if (tiles > 0) {
+            float scale = Math.min(wanted, Math.min((available - fixed) / tiles, (available - 8) / clock));
+            if (scale >= MIN_SCALE && heightDp >= 70 * scale) return new Row(scale, true, false, true);
+        }
+        // Shorter words, then smaller text, and only as a last resort no clock.
+        float brief = tilesText(numbers, shortWords);
+        float scale = Math.min(wanted, (available - fixed - 8) / (brief + clock));
+        if (scale >= MIN_SCALE || tiles == 0) return new Row(Math.max(0.5f, scale), false, true, true);
+        return new Row(Math.max(0.5f, Math.min(wanted, (available - fixed) / brief)), false, true, false);
+    }
+
     private static boolean fits(List<String> lines, int maxCharacters) {
         for (String line : lines) {
             if (line.length() > maxCharacters) return false;

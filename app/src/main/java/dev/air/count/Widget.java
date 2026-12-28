@@ -69,6 +69,7 @@ public class Widget extends AppWidgetProvider {
                 R.id.clock, R.id.date}) {
             v.setTextColor(view, color);
         }
+        if (compact) v.setTextColor(R.id.clock_below, color);
         v.setTextViewText(R.id.name, e.name);
         // Each number sits on its own tile, so that "1" month and "2" days never read as "12".
         int tile = !e.tiles ? 0 : Theme.isLight(color) ? R.drawable.tile_dark : R.drawable.tile_light;
@@ -152,10 +153,17 @@ public class Widget extends AppWidgetProvider {
             number(v, R.id.days_box, R.id.days, R.id.days_label, total,
                     Countdown.plural(total, "день", "дня", "дней"));
             v.setViewVisibility(R.id.numbers, total > 0 ? View.VISIBLE : View.GONE);
-            v.setViewVisibility(R.id.clock, View.VISIBLE);
-            size(v, R.id.clock, (compact ? 18 : 26) * scale);
-            v.setChronometerCountDown(R.id.clock, false);
-            v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() - passed % Countdown.DAY, null, true);
+            int clockId = R.id.clock;
+            if (compact) {
+                clockId = arrange(v, new int[]{0, total},
+                        new String[]{"", Countdown.plural(total, "день", "дня", "дней")}, new String[]{"", "дн"},
+                        8, scale, textWidth - 2 * side, heightDp);
+            } else {
+                size(v, R.id.clock, 26 * scale);
+                v.setViewVisibility(R.id.clock, View.VISIBLE);
+            }
+            v.setChronometerCountDown(clockId, false);
+            v.setChronometer(clockId, SystemClock.elapsedRealtime() - passed % Countdown.DAY, null, true);
             return v;
         }
 
@@ -172,19 +180,47 @@ public class Widget extends AppWidgetProvider {
                 Countdown.plural(days, "день", "дня", "дней"));
         v.setViewVisibility(R.id.numbers, left.months + left.days > 0 ? View.VISIBLE : View.GONE);
 
-        // A tiny one-row widget has no room for both.
-        boolean onlyNumbers = compact && textWidth < 180 && left.months + left.days > 0;
-        v.setViewVisibility(R.id.clock, onlyNumbers ? View.GONE : View.VISIBLE);
-        // Hours-only clocks can be long ("1234:56:07"), so never let them outgrow the widget.
-        float clock = (compact ? 18 : e.units == Event.HOURS ? 38 : 26) * scale;
         long hours = Math.max(0, left.boundary - now) / 3_600_000L;
-        float characters = 6 + String.valueOf(hours).length();
-        size(v, R.id.clock, Math.min(clock, (textWidth - 2 * side) / (characters * 0.6f)));
-        v.setChronometerCountDown(R.id.clock, true);
+        int characters = 6 + String.valueOf(hours).length();
+        int clockId = R.id.clock;
+        if (compact) {
+            String bigShort = weeks ? "нед" : "мес";
+            clockId = arrange(v, new int[]{big, days},
+                    new String[]{weeks ? Countdown.plural(big, "неделя", "недели", "недель")
+                            : Countdown.plural(big, "месяц", "месяца", "месяцев"),
+                            Countdown.plural(days, "день", "дня", "дней")},
+                    new String[]{bigShort, "дн"}, characters, scale, textWidth - 2 * side, heightDp);
+        } else {
+            // Hours-only clocks can be long ("1234:56:07"), so never let them outgrow the widget.
+            float clock = (e.units == Event.HOURS ? 38 : 26) * scale;
+            size(v, R.id.clock, Math.min(clock, (textWidth - 2 * side) / (characters * 0.6f)));
+            v.setViewVisibility(R.id.clock, View.VISIBLE);
+        }
+        v.setChronometerCountDown(clockId, true);
         // Chronometer drops the unfinished second; +999 rounds up, so zero never shows too early.
-        v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() + left.boundary - now + 999, null, true);
+        v.setChronometer(clockId, SystemClock.elapsedRealtime() + left.boundary - now + 999, null, true);
 
         return v;
+    }
+
+    /** Lays out the one-row widget so that nothing is cut off; returns the clock view to use. */
+    private static int arrange(RemoteViews v, int[] numbers, String[] words, String[] shortWords,
+                               int characters, float scale, int width, int heightDp) {
+        Fit.Row row = Fit.row(numbers, words, shortWords, characters, scale, width, heightDp);
+        String[] used = row.shortWords ? shortWords : words;
+        v.setTextViewText(R.id.months_label, used[0]);
+        v.setTextViewText(R.id.days_label, used[1]);
+        size(v, R.id.months, 18 * row.scale);
+        size(v, R.id.days, 18 * row.scale);
+        size(v, R.id.months_label, 10 * row.scale);
+        size(v, R.id.days_label, 10 * row.scale);
+        int clock = row.clockBelow ? R.id.clock_below : R.id.clock;
+        size(v, clock, 18 * row.scale);
+        v.setViewVisibility(R.id.clock, row.clock && !row.clockBelow ? View.VISIBLE : View.GONE);
+        v.setViewVisibility(R.id.clock_below, row.clockBelow ? View.VISIBLE : View.GONE);
+        // With the clock underneath there may be no room left for the info line.
+        if (row.clockBelow && heightDp < 76 * row.scale) v.setViewVisibility(R.id.date, View.GONE);
+        return clock;
     }
 
     private static void add(List<String> full, List<String> brief, String longer, String shorter) {
