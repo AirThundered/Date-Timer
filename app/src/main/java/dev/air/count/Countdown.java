@@ -76,6 +76,25 @@ final class Countdown {
                 && x.get(Calendar.DAY_OF_YEAR) == y.get(Calendar.DAY_OF_YEAR);
     }
 
+    /** Number of midnights until the event: how many times one still has to sleep. */
+    static int nights(long now, long end, TimeZone zone) {
+        int n = 0;
+        for (long t = nextMidnight(now, zone); t <= end && n < 40_000; t = nextMidnight(t, zone)) n++;
+        return n;
+    }
+
+    /** Saturdays and Sundays that start before the event, not counting today. */
+    static int weekendDays(long now, long end, TimeZone zone) {
+        int n = 0, seen = 0;
+        Calendar c = Calendar.getInstance(zone);
+        for (long t = nextMidnight(now, zone); t < end && seen < 40_000; t = nextMidnight(t, zone), seen++) {
+            c.setTimeInMillis(t);
+            int day = c.get(Calendar.DAY_OF_WEEK);
+            if (day == Calendar.SATURDAY || day == Calendar.SUNDAY) n++;
+        }
+        return n;
+    }
+
     static long nextMidnight(long now, TimeZone zone) {
         Calendar c = Calendar.getInstance(zone);
         c.setTimeInMillis(now);

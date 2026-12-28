@@ -45,6 +45,11 @@ public class CountdownTest {
         check(Countdown.plural(21, "a", "b", "c").equals("a"), "21");
         check(Countdown.plural(112, "a", "b", "c").equals("c"), "112");
 
+        // Monday 28 December 2026 to Friday 1 January 2027.
+        check(Countdown.nights(at(z, 2026, 12, 28, 7), at(z, 2027, 1, 1, 0), z) == 4, "nights");
+        check(Countdown.weekendDays(at(z, 2026, 12, 28, 7), at(z, 2027, 1, 1, 0), z) == 0, "no weekend");
+        check(Countdown.weekendDays(at(z, 2026, 12, 28, 7), at(z, 2027, 1, 11, 0), z) == 4, "two weekends");
+
         Random r = new Random(1);
         long start = at(z, 2026, 1, 1, 0);
         for (int i = 0; i < 20_000; i++) {

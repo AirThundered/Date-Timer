@@ -1,6 +1,8 @@
 package dev.air.count;
 
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.graphics.drawable.BitmapDrawable;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -57,6 +59,17 @@ public class PreciseActivity extends Activity {
         int pad = Ui.dp(this, 16);
         root.setPadding(pad, pad, pad, pad);
         Ui.screen(this, root);
+
+        int id = getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0);
+        if (event.daily) event.theme = Theme.ofTheDay(System.currentTimeMillis(), id);
+        android.util.DisplayMetrics screen = getResources().getDisplayMetrics();
+        root.setBackground(new BitmapDrawable(getResources(), Theme.art(this, event, id,
+                screen.widthPixels / 2, screen.heightPixels / 2, 0, -1, 0.5f)));
+        int color = Theme.textColor(event);
+        for (TextView t : new TextView[]{name, days, clock}) {
+            t.setTextColor(color);
+            t.setShadowLayer(8, 0, 2, Theme.isLight(color) ? 0xaa000000 : 0xaaffffff);
+        }
     }
 
     private void share() {

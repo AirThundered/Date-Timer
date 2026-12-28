@@ -13,7 +13,7 @@ final class Event {
     String name = "Новый год";
     long date = newYear();
     boolean yearly = true;
-    static final int MONTHS = 0, DAYS = 1, HOURS = 2;
+    static final int MONTHS = 0, DAYS = 1, HOURS = 2, WEEKS = 3;
     static final int AUTO = 0, LEFT = 1, CENTER = 2, RIGHT = 3;
 
     int units = MONTHS;
@@ -25,7 +25,10 @@ final class Event {
     /** Which part of an own photo stays visible, 0..100. */
     int focusX = 50, focusY = 50;
     String finishText = "";
-    boolean notify, remind, countUp, percent, daily;
+    boolean notify, remind, countUp, percent, daily, tapPrecise;
+    boolean tiles = true;
+    static final int NO_INFO = 0, NIGHTS = 1, WEEKENDS = 2;
+    int info = NO_INFO;
     boolean progress = true;
     boolean showDate = true;
     int theme = Theme.NEW_YEAR;
@@ -74,6 +77,9 @@ final class Event {
         e.countUp = p.getBoolean("countUp", false);
         e.percent = p.getBoolean("percent", false);
         e.daily = p.getBoolean("daily", false);
+        e.tapPrecise = p.getBoolean("tapPrecise", false);
+        e.tiles = p.getBoolean("tiles", true);
+        e.info = p.getInt("info", NO_INFO);
         e.progress = p.getBoolean("progress", true);
         e.showDate = p.getBoolean("showDate", true);
         if (p.contains("yearly")) {
@@ -96,7 +102,8 @@ final class Event {
                 .putInt("textScale", textScale).putInt("dim", dim).putInt("align", align)
                 .putInt("focusX", focusX).putInt("focusY", focusY).putString("finishText", finishText)
                 .putBoolean("notify", notify).putBoolean("remind", remind).putBoolean("countUp", countUp)
-                .putBoolean("percent", percent).putBoolean("daily", daily).putBoolean("progress", progress).putBoolean("showDate", showDate)
+                .putBoolean("percent", percent).putBoolean("daily", daily)
+                .putBoolean("tapPrecise", tapPrecise).putBoolean("tiles", tiles).putInt("info", info).putBoolean("progress", progress).putBoolean("showDate", showDate)
                 .putInt("theme", theme).putInt("bg", background).putInt("textColor", textColor)
                 .putLong("created", created).apply();
     }
@@ -109,7 +116,8 @@ final class Event {
         b.putBooleanArray("flags", new boolean[]{yearly, progress, showDate});
         b.putIntArray("more", new int[]{units, textScale, dim, align, focusX, focusY});
         b.putString("finishText", finishText);
-        b.putBooleanArray("extra", new boolean[]{notify, remind, countUp, percent, daily});
+        b.putBooleanArray("extra", new boolean[]{notify, remind, countUp, percent, daily, tapPrecise, tiles});
+        b.putInt("info", info);
         b.putIntArray("look", new int[]{theme, background, textColor});
         if (pendingPhoto != null) b.putString("photo", pendingPhoto.getPath());
         return b;
@@ -138,6 +146,9 @@ final class Event {
         e.countUp = x[2];
         e.percent = x[3];
         e.daily = x[4];
+        e.tapPrecise = x[5];
+        e.tiles = x[6];
+        e.info = b.getInt("info");
         int[] look = b.getIntArray("look");
         e.theme = look[0];
         e.background = look[1];
@@ -150,7 +161,7 @@ final class Event {
     String signature() {
         return name + '|' + date + '|' + yearly + progress + showDate + notify + remind + countUp + percent + daily
                 + '|' + units + ',' + textScale + ',' + dim + ',' + align + ',' + focusX + ',' + focusY
-                + ',' + theme + ',' + background + ',' + textColor + '|' + finishText + '|' + pendingPhoto;
+                + ',' + theme + ',' + background + ',' + textColor + '|' + finishText + '|' + pendingPhoto + tapPrecise + tiles + info;
     }
 
     /** True when a passed one-off event should show how long ago it was. */

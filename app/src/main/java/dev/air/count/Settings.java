@@ -17,6 +17,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.view.Gravity;
@@ -56,6 +59,7 @@ public class Settings extends Activity {
     private LinearLayout themes, textColors, photoControls;
     private EditText nameField;
     private String original;
+    private int tab;
     private Switch yearlySwitch;
     private final List<TextView> themeTiles = new ArrayList<>();
     private final List<Integer> tileThemes = new ArrayList<>();
@@ -81,6 +85,7 @@ public class Settings extends Activity {
         } else {
             event = Event.fromBundle(state);
         }
+        tab = state == null ? 0 : state.getInt("tab");
         original = state == null ? event.signature() : state.getString("original");
         build();
         render();
@@ -108,9 +113,23 @@ public class Settings extends Activity {
         LinearLayout content = Ui.column(this);
         content.setPadding(pad, 0, pad, pad);
         scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout what = Ui.card(this, content, "Событие");
+        LinearLayout date = Ui.column(this), view = Ui.column(this), more = Ui.column(this);
+        LinearLayout[] pages = {date, view, more};
+        LinearLayout tabs = choice(new String[]{"Дата", "Вид", "Ещё"}, tab, i -> {
+            tab = i;
+            for (int j = 0; j < pages.length; j++) pages[j].setVisibility(j == i ? View.VISIBLE : View.GONE);
+            scroll.scrollTo(0, 0);
+        });
+        tabs.setPadding(pad, Ui.dp(this, 4), pad, 0);
+        root.addView(tabs);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        for (int j = 0; j < pages.length; j++) {
+            pages[j].setVisibility(j == tab ? View.VISIBLE : View.GONE);
+            Ui.add(content, pages[j], 0);
+        }
+
+        LinearLayout what = Ui.card(this, date, "Название");
         EditText name = field(event.name, "Название события");
         nameField = name;
         name.addTextChangedListener(new TextWatcher() {
@@ -123,41 +142,31 @@ public class Settings extends Activity {
         });
         Ui.add(what, name, 8);
 
-        LinearLayout when = row();
-        dateButton = Ui.button(this, "", false, v -> pickDate());
-        timeButton = Ui.button(this, "", false, v -> pickTime());
-        weighted(when, dateButton, 3);
-        weighted(when, timeButton, 2);
-        Ui.add(what, when, 8);
+        LinearLayout when = Ui.card(this, date, "Когда");
+        dateButton = bigField(v -> pickDate());
+        Ui.add(when, dateButton, 10);
+        timeButton = bigField(v -> pickTime());
+        Ui.add(when, timeButton, 8);
+        yearlySwitch = toggle(when, "Повторять каждый год", event.yearly, on -> event.yearly = on);
 
-        LinearLayout quick = row();
-        weighted(quick, Ui.button(this, "Шаблоны…", false, v -> pickTemplate()), 1);
-        weighted(quick, Ui.button(this, "+7 дней", false, v -> inDays(7)), 1);
-        weighted(quick, Ui.button(this, "+100 дней", false, v -> inDays(100)), 1);
-        Ui.add(what, quick, 8);
-        LinearLayout plus = row();
-        weighted(plus, Ui.button(this, "+1 час", false, v -> fromNow(0, 0, 1, 0)), 1);
-        weighted(plus, Ui.button(this, "+1 день", false, v -> inDays(1)), 1);
-        weighted(plus, Ui.button(this, "+ своё…", false, v -> pickOffset()), 1);
-        Ui.add(what, plus, 8);
-        Ui.add(what, Ui.button(this, "Точный отсчёт с миллисекундами", false, v ->
-                startActivity(new Intent(this, PreciseActivity.class).putExtras(event.toBundle()))), 8);
-        yearlySwitch = toggle(what, "Повторять каждый год", event.yearly, on -> event.yearly = on);
+        LinearLayout quick = Ui.card(this, date, "Быстрый выбор");
+        LinearLayout presets = row();
+        weighted(presets, Ui.button(this, "Шаблоны", false, v -> pickTemplate()), 1);
+        weighted(presets, Ui.button(this, "Через…", false, v -> pickOffset()), 1);
+        Ui.add(quick, presets, 10);
+        LinearLayout chips = row();
+        chip(chips, "+1 час", v -> fromNow(0, 0, 1, 0));
+        chip(chips, "+1 день", v -> inDays(1));
+        chip(chips, "+7 дней", v -> inDays(7));
+        chip(chips, "+30 дней", v -> inDays(30));
+        chip(chips, "+100 дней", v -> inDays(100));
+        chip(chips, "+1 год", v -> fromNow(12, 0, 0, 0));
+        Ui.add(quick, scrolling(chips), 10);
+        Ui.add(date, Ui.button(this, "Точный отсчёт с миллисекундами", false, v -> startActivity(
+                new Intent(this, PreciseActivity.class).putExtras(event.toBundle())
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))), 12);
 
-        LinearLayout alerts = Ui.card(this, content, "Напоминания");
-        toggle(alerts, "Уведомить, когда наступит", event.notify, on -> {
-            event.notify = on;
-            if (on) askToNotify();
-        });
-        toggle(alerts, "Напомнить за сутки", event.remind, on -> {
-            event.remind = on;
-            if (on) askToNotify();
-        });
-        toggle(alerts, "Потом считать, сколько прошло", event.countUp, on -> event.countUp = on);
-        Ui.add(alerts, Ui.text(this, "Счёт прошедшего времени работает для разовых событий, в том числе с датой в прошлом.",
-                13, Ui.MUTED), 4);
-
-        LinearLayout look = Ui.card(this, content, "Фон");
+        LinearLayout look = Ui.card(this, view, "Фон");
         toggle(look, "Новый фон каждый день", event.daily, on -> event.daily = on);
         Ui.add(look, Ui.button(this, "Взять оформление у другого таймера", false, v -> copyStyle()), 8);
         themes = row();
@@ -168,7 +177,8 @@ public class Settings extends Activity {
         fillThemes();
         fillTextColors();
 
-        LinearLayout style = Ui.card(this, content, "Внешний вид");
+        LinearLayout style = Ui.card(this, view, "Внешний вид");
+        toggle(style, "Плитки под цифрами", event.tiles, on -> event.tiles = on);
         slider(style, "Размер текста", 70, 140, event.textScale, value -> event.textScale = value);
         slider(style, "Затемнение фона", 0, 80, event.dim, value -> event.dim = value);
         Ui.add(style, Ui.text(this, "Где текст (для широких виджетов)", 14, Ui.MUTED), 12);
@@ -182,14 +192,22 @@ public class Settings extends Activity {
         photoControls.setVisibility(event.theme == Theme.PHOTO ? View.VISIBLE : View.GONE);
         Ui.add(style, photoControls, 0);
 
-        LinearLayout show = Ui.card(this, content, "Что показывать");
-        Ui.add(show, choice(new String[]{"Месяцы и дни", "Дни", "Только часы"}, event.units, i -> {
-            event.units = i;
+        LinearLayout show = Ui.card(this, more, "Что показывать");
+        int[] formats = {Event.MONTHS, Event.WEEKS, Event.DAYS, Event.HOURS};
+        int selected = 0;
+        for (int i = 0; i < formats.length; i++) if (formats[i] == event.units) selected = i;
+        Ui.add(show, choice(new String[]{"Месяцы", "Недели", "Дни", "Часы"}, selected, i -> {
+            event.units = formats[i];
             render();
         }), 8);
         toggle(show, "Полоску прогресса", event.progress, on -> event.progress = on);
         toggle(show, "Дату события", event.showDate, on -> event.showDate = on);
         toggle(show, "Процент пройденного", event.percent, on -> event.percent = on);
+        Ui.add(show, Ui.text(this, "Дополнительный счётчик", 14, Ui.MUTED), 10);
+        Ui.add(show, choice(new String[]{"Нет", "Сколько снов", "Выходные"}, event.info, i -> {
+            event.info = i;
+            render();
+        }), 6);
         Ui.add(show, Ui.text(this, "Дата и полоска видны, только если виджет достаточно большой.", 13, Ui.MUTED), 8);
         EditText finish = field(event.finishText, "Надпись в конце (Дождались! 🎉)");
         finish.addTextChangedListener(new TextWatcher() {
@@ -201,6 +219,23 @@ public class Settings extends Activity {
         });
         Ui.add(show, finish, 10);
 
+        LinearLayout tap = Ui.card(this, more, "Нажатие на виджет");
+        Ui.add(tap, choice(new String[]{"Настройки", "Точный отсчёт"}, event.tapPrecise ? 1 : 0,
+                i -> event.tapPrecise = i == 1), 8);
+
+        LinearLayout alerts = Ui.card(this, more, "Напоминания");
+        toggle(alerts, "Уведомить, когда наступит", event.notify, on -> {
+            event.notify = on;
+            if (on) askToNotify();
+        });
+        toggle(alerts, "Напомнить за сутки", event.remind, on -> {
+            event.remind = on;
+            if (on) askToNotify();
+        });
+        toggle(alerts, "Потом считать, сколько прошло", event.countUp, on -> event.countUp = on);
+        Ui.add(alerts, Ui.text(this, "Счёт прошедшего времени работает для разовых событий, в том числе с датой в прошлом.",
+                13, Ui.MUTED), 4);
+
         Button save = Ui.button(this, "Сохранить", true, v -> save());
         LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(-1, -2);
         saveParams.setMargins(pad, Ui.dp(this, 8), pad, Ui.dp(this, 12));
@@ -211,8 +246,8 @@ public class Settings extends Activity {
     private void render() {
         long now = System.currentTimeMillis();
         long shown = event.yearly ? event.target(now) : event.date;
-        dateButton.setText(DateFormat.format("d MMMM yyyy", shown));
-        timeButton.setText(DateFormat.format("HH:mm:ss", shown));
+        dateButton.setText(labelled("Дата", DateFormat.format("d MMMM yyyy, EEEE", shown)));
+        timeButton.setText(labelled("Время", DateFormat.format("HH:mm:ss", shown)));
         int[] real = Widget.size(this, id);
         int width = Math.min(Ui.previewWidth(this), previewWidth > 0 ? previewWidth : real[0]);
         int height = Math.min(180, previewHeight > 0 ? previewHeight : real[1]);
@@ -312,6 +347,30 @@ public class Settings extends Activity {
             build();
             render();
         }).show();
+    }
+
+    private Button bigField(View.OnClickListener click) {
+        Button b = Ui.button(this, "", false, click);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setTextSize(19);
+        b.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        return b;
+    }
+
+    /** A small grey caption above a large value. */
+    private CharSequence labelled(String caption, CharSequence value) {
+        SpannableString s = new SpannableString(caption + "\n" + value);
+        s.setSpan(new RelativeSizeSpan(0.68f), 0, caption.length(), 0);
+        s.setSpan(new ForegroundColorSpan(Ui.MUTED), 0, caption.length(), 0);
+        return s;
+    }
+
+    private void chip(LinearLayout row, String label, View.OnClickListener click) {
+        Button b = Ui.button(this, label, false, click);
+        b.setTextSize(14);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = Ui.dp(this, 8);
+        row.addView(b, lp);
     }
 
     // Date and time
@@ -627,6 +686,7 @@ public class Settings extends Activity {
         super.onSaveInstanceState(state);
         state.putAll(event.toBundle());
         state.putString("original", original);
+        state.putInt("tab", tab);
     }
 
     @Override

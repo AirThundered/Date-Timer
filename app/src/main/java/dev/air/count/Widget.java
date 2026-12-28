@@ -69,13 +69,17 @@ public class Widget extends AppWidgetProvider {
             v.setTextColor(view, color);
         }
         v.setTextViewText(R.id.name, e.name);
+        // Each number sits on its own tile, so that "1" month and "2" days never read as "12".
+        int tile = !e.tiles ? 0 : Theme.isLight(color) ? R.drawable.tile_dark : R.drawable.tile_light;
+        v.setInt(R.id.months_box, "setBackgroundResource", tile);
+        v.setInt(R.id.days_box, "setBackgroundResource", tile);
 
         float fit = compact ? Math.max(0.75f, Math.min(1f, textWidth / 220f))
                 : Math.max(0.6f, Math.min(1.6f, Math.min(textWidth / 200f, heightDp / 150f)));
         float scale = fit * e.textScale / 100f;
         size(v, R.id.name, (compact ? 12 : 16) * scale);
-        size(v, R.id.months, (compact ? 18 : 34) * scale);
-        size(v, R.id.days, (compact ? 18 : 34) * scale);
+        size(v, R.id.months, (compact ? 18 : 30) * scale);
+        size(v, R.id.days, (compact ? 18 : 30) * scale);
         size(v, R.id.months_label, (compact ? 10 : 11) * scale);
         size(v, R.id.days_label, (compact ? 10 : 11) * scale);
         size(v, R.id.date, 11 * scale);
@@ -108,10 +112,14 @@ public class Widget extends AppWidgetProvider {
         long end = e.target(now);
         Countdown left = e.units == Event.HOURS ? Countdown.hoursOnly(end)
                 : Countdown.between(now, end, e.units == Event.MONTHS, TimeZone.getDefault());
-        number(v, R.id.months_box, R.id.months, R.id.months_label, left.months,
-                Countdown.plural(left.months, "месяц", "месяца", "месяцев"));
-        number(v, R.id.days_box, R.id.days, R.id.days_label, left.days,
-                Countdown.plural(left.days, "день", "дня", "дней"));
+        boolean weeks = e.units == Event.WEEKS;
+        int big = weeks ? left.days / 7 : left.months;
+        int days = weeks ? left.days % 7 : left.days;
+        number(v, R.id.months_box, R.id.months, R.id.months_label, big, weeks
+                ? Countdown.plural(big, "неделя", "недели", "недель")
+                : Countdown.plural(big, "месяц", "месяца", "месяцев"));
+        number(v, R.id.days_box, R.id.days, R.id.days_label, days,
+                Countdown.plural(days, "день", "дня", "дней"));
         v.setViewVisibility(R.id.numbers, left.months + left.days > 0 ? View.VISIBLE : View.GONE);
 
         // A tiny one-row widget has no room for both.
@@ -126,12 +134,20 @@ public class Widget extends AppWidgetProvider {
         // Chronometer drops the unfinished second; +999 rounds up, so zero never shows too early.
         v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() + left.boundary - now + 999, null, true);
 
-        boolean dateLine = (e.showDate || e.percent) && !compact && heightDp >= 130;
+        boolean dateLine = (e.showDate || e.percent || e.info != Event.NO_INFO) && !compact && heightDp >= 130;
         v.setViewVisibility(R.id.date, dateLine ? View.VISIBLE : View.GONE);
         if (dateLine) {
             String line = e.showDate
                     ? DateFormat.format(textWidth < 190 ? "d MMM, HH:mm" : "d MMMM yyyy, HH:mm", end).toString() : "";
             if (e.percent) line += (line.isEmpty() ? "пройдено " : " · ") + (int) (e.fraction(now) * 100) + "%";
+            if (e.info != Event.NO_INFO) {
+                boolean nights = e.info == Event.NIGHTS;
+                int n = nights ? Countdown.nights(now, end, TimeZone.getDefault())
+                        : Countdown.weekendDays(now, end, TimeZone.getDefault());
+                line += (line.isEmpty() ? "" : "\n") + (nights
+                        ? n + " " + Countdown.plural(n, "сон", "сна", "снов")
+                        : n + " " + Countdown.plural(n, "выходной", "выходных", "выходных"));
+            }
             v.setTextViewText(R.id.date, line);
         }
         return v;
@@ -162,9 +178,11 @@ public class Widget extends AppWidgetProvider {
 
     private static RemoteViews clickable(Context c, Event e, int id, int width, int height) {
         RemoteViews v = views(c, e, id, width, height);
-        Intent edit = new Intent(c, Settings.class)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                .setData(Uri.parse("timer://widget/" + id));
+        Intent edit = e.tapPrecise
+                ? new Intent(c, PreciseActivity.class).putExtras(e.toBundle())
+                : new Intent(c, Settings.class);
+        edit.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .setData(Uri.parse("timer://" + (e.tapPrecise ? "precise/" : "widget/") + id));
         v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(c, id, edit,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         return v;
@@ -210,7 +228,7 @@ public class Widget extends AppWidgetProvider {
             next = e.date + ((now - e.date) / Countdown.DAY + 1) * Countdown.DAY;
         } else if (e.arrived(now)) {
             // A passed one-off only needs waking again to change the background.
-            if (!e.yearly && !e.daily) return;
+            if (!e.yearly && !e.daily && e.info == Event.NO_INFO) return;
             next = Countdown.nextMidnight(now, zone);
         } else {
             long end = e.target(now);
@@ -219,7 +237,7 @@ public class Widget extends AppWidgetProvider {
             // Between two days, let "00:00" stay for its second before the next day starts.
             if (next < end) delay = 990;
         }
-        if (e.daily) next = Math.min(next, Countdown.nextMidnight(now, zone));
+        if (e.daily || e.info != Event.NO_INFO) next = Math.min(next, Countdown.nextMidnight(now, zone));
         next = Math.max(next + delay, now + 20);
 
         AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
