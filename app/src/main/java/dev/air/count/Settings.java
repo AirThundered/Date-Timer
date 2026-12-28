@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -23,6 +24,7 @@ import android.text.style.RelativeSizeSpan;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -116,9 +118,14 @@ public class Settings extends Activity {
         LinearLayout root = Ui.column(this);
         int pad = Ui.dp(this, 16);
 
+        TextView heading = Ui.title(this, isNew ? "Новый таймер" : "Настройка таймера", 22);
+        heading.setPadding(pad + Ui.dp(this, 4), Ui.dp(this, 12), pad, 0);
+        root.addView(heading);
+
         preview = new FrameLayout(this);
+        preview.setBackground(Ui.rounded(this, 0xff060a16, 24));
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 180));
-        previewParams.setMargins(pad, pad, pad, Ui.dp(this, 8));
+        previewParams.setMargins(pad, Ui.dp(this, 10), pad, Ui.dp(this, 8));
         root.addView(preview, previewParams);
 
         LinearLayout shapes = choice(new String[]{"Мой", "Полоска", "Широкий", "Квадрат", "Высокий"}, 0, i -> {
@@ -127,8 +134,9 @@ public class Settings extends Activity {
             previewHeight = sizes[i][1];
             render();
         });
-        shapes.setPadding(pad, 0, pad, Ui.dp(this, 4));
-        root.addView(shapes);
+        LinearLayout.LayoutParams shapeParams = new LinearLayout.LayoutParams(-1, -2);
+        shapeParams.setMargins(pad, 0, pad, 0);
+        root.addView(shapes, shapeParams);
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = Ui.column(this);
@@ -137,13 +145,14 @@ public class Settings extends Activity {
 
         LinearLayout date = Ui.column(this), view = Ui.column(this), more = Ui.column(this);
         LinearLayout[] pages = {date, view, more};
-        LinearLayout tabs = choice(new String[]{"Дата", "Вид", "Ещё"}, tab, i -> {
+        LinearLayout tabs = choice(new String[]{"📅 Дата", "🎨 Вид", "⚙️ Ещё"}, tab, i -> {
             tab = i;
             for (int j = 0; j < pages.length; j++) pages[j].setVisibility(j == i ? View.VISIBLE : View.GONE);
             scroll.scrollTo(0, 0);
         });
-        tabs.setPadding(pad, Ui.dp(this, 4), pad, 0);
-        root.addView(tabs);
+        LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(-1, -2);
+        tabParams.setMargins(pad, Ui.dp(this, 8), pad, 0);
+        root.addView(tabs, tabParams);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         for (int j = 0; j < pages.length; j++) {
             pages[j].setVisibility(j == tab ? View.VISIBLE : View.GONE);
@@ -191,6 +200,7 @@ public class Settings extends Activity {
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))), 12);
 
         LinearLayout look = Ui.card(this, view, "Фон");
+        Ui.add(look, Ui.button(this, "🎲 Случайный фон", false, v -> randomTheme()), 10);
         toggle(look, "Новый фон каждый день", event.daily, on -> event.daily = on);
         Ui.add(look, Ui.button(this, "Взять оформление у другого таймера", false, v -> copyStyle()), 8);
         themes = row();
@@ -232,7 +242,7 @@ public class Settings extends Activity {
             event.info = i;
             render();
         }), 6);
-        Ui.add(show, Ui.text(this, "Дата и полоска видны, только если виджет достаточно большой.", 13, Ui.MUTED), 8);
+        Ui.add(show, Ui.text(this, "Текст сам уменьшается и переносится под размер виджета. На совсем маленьком часть подписей скрывается.", 13, Ui.MUTED), 8);
         EditText finish = field(event.finishText, "Надпись в конце (Дождались! 🎉)");
         finish.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -569,6 +579,13 @@ public class Settings extends Activity {
         }
     }
 
+    private void randomTheme() {
+        int[] pool = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16, 17, 18};
+        int next = event.theme;
+        while (next == event.theme) next = pool[(int) (Math.random() * pool.length)];
+        chooseTheme(next);
+    }
+
     private void chooseTheme(int theme) {
         event.theme = theme;
         markTheme();
@@ -776,34 +793,52 @@ public class Settings extends Activity {
     }
 
     /** A row of buttons of which one is selected. */
+    /** A segmented control: one of several options is selected. */
     private LinearLayout choice(String[] labels, int selected, IntConsumer change) {
         LinearLayout r = row();
+        r.setBackground(Ui.rounded(this, Ui.FIELD, 16));
+        int pad = Ui.dp(this, 3);
+        r.setPadding(pad, pad, pad, pad);
         List<Button> buttons = new ArrayList<>();
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            Button b = Ui.button(this, labels[i], i == selected, v -> {
-                for (int j = 0; j < buttons.size(); j++) {
-                    buttons.get(j).setBackground(Ui.rounded(this, j == index ? Ui.ACCENT : Ui.FIELD, 14));
-                    buttons.get(j).setTextColor(j == index ? Color.BLACK : Ui.TEXT);
-                }
+            Button b = Ui.button(this, labels[i], false, v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                for (int j = 0; j < buttons.size(); j++) select(buttons.get(j), j == index);
                 change.accept(index);
             });
-            weighted(r, b, 1);
-            b.setTextSize(12);
+            r.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+            b.setTextSize(13);
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setPadding(2, Ui.dp(this, 6), 2, Ui.dp(this, 6));
+            b.setMinHeight(Ui.dp(this, 40));
+            b.setMinimumHeight(Ui.dp(this, 40));
+            select(b, i == selected);
             buttons.add(b);
         }
         return r;
     }
 
+    private void select(Button b, boolean on) {
+        b.setBackground(Ui.rounded(this, on ? Ui.ACCENT : 0, 13));
+        b.setTextColor(on ? Color.BLACK : Ui.TEXT);
+    }
+
     private void slider(LinearLayout parent, String label, int min, int max, int value, IntConsumer change) {
         Ui.add(parent, Ui.text(this, label, 14, Ui.MUTED), 12);
+        TextView caption = (TextView) parent.getChildAt(parent.getChildCount() - 1);
+        caption.setText(label + " · " + value + "%");
         SeekBar bar = new SeekBar(this);
+        bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
         bar.setMax(max - min);
         bar.setProgress(value - min);
         bar.setContentDescription(label);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 if (fromUser) change.accept(min + progress);
+                caption.setText(label + " · " + (min + progress) + "%");
                 if (fromUser) render();
             }
             public void onStartTrackingTouch(SeekBar s) { }
@@ -818,6 +853,9 @@ public class Settings extends Activity {
         s.setTextColor(Ui.TEXT);
         s.setTextSize(15);
         s.setChecked(on);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, 0xffc7cede}));
+        s.setTrackTintList(new ColorStateList(states, new int[]{Ui.ACCENT, 0xff6a7596}));
         s.setMinHeight(Ui.dp(this, 44));
         s.setOnCheckedChangeListener((view, checked) -> {
             change.set(checked);

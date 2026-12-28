@@ -20,6 +20,7 @@ import android.widget.RemoteViews;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 
@@ -74,9 +75,57 @@ public class Widget extends AppWidgetProvider {
         v.setInt(R.id.months_box, "setBackgroundResource", tile);
         v.setInt(R.id.days_box, "setBackgroundResource", tile);
 
-        float fit = compact ? Math.max(0.75f, Math.min(1f, textWidth / 220f))
-                : Math.max(0.6f, Math.min(1.6f, Math.min(textWidth / 200f, heightDp / 150f)));
-        float scale = fit * e.textScale / 100f;
+        // Info under the clock, most important first, in a long and a short wording.
+        List<String> full = new ArrayList<>(), brief = new ArrayList<>();
+        if (up) {
+            add(full, brief, "прошло с " + DateFormat.format("d MMMM yyyy", e.date),
+                    "с " + DateFormat.format("dd.MM.yy", e.date));
+        } else if (!arrived) {
+            long end = e.target(now);
+            if (e.showDate) {
+                add(full, brief, DateFormat.format("d MMMM yyyy, HH:mm", end).toString(),
+                        DateFormat.format("d MMM, HH:mm", end).toString());
+            }
+            int age = e.years(now);
+            if (age > 0) {
+                String years = age + " " + Countdown.plural(age, "год", "года", "лет");
+                add(full, brief, "исполнится " + years, years);
+            }
+            if (e.info == Event.NIGHTS) {
+                int n = Countdown.nights(now, end, TimeZone.getDefault());
+                String word = n + " " + Countdown.plural(n, "сон", "сна", "снов");
+                add(full, brief, word, word);
+            } else if (e.info == Event.WEEKENDS) {
+                int n = Countdown.weekendDays(now, end, TimeZone.getDefault());
+                add(full, brief, n + " " + Countdown.plural(n, "выходной", "выходных", "выходных"), n + " вых.");
+            }
+            if (e.percent) {
+                int percent = (int) (e.fraction(now) * 100);
+                add(full, brief, "пройдено " + percent + "%", percent + "%");
+            }
+        }
+
+        String[] items = full.toArray(new String[0]), briefs = brief.toArray(new String[0]);
+        float wanted = e.textScale / 100f;
+        float scale;
+        String info;
+        if (compact) {
+            scale = wanted * Math.max(0.75f, Math.min(1f, textWidth / 220f));
+            // One line at most, and only when the row above leaves room for it.
+            List<String> line = Fit.pack(briefs, Fit.characters(textWidth - 2 * side, scale));
+            info = heightDp >= 64 && !line.isEmpty() ? line.get(0) : "";
+        } else {
+            long hours = arrived || up ? 0 : Math.max(0, e.target(now) - now) / 3_600_000L;
+            boolean numbers = e.units != Event.HOURS || up || hours == 0;
+            float base = Math.max(0.6f, Math.min(1.6f, textWidth / 200f));
+            // Vertical padding takes 24dp.
+            Fit fit = Fit.of(items, briefs, base * wanted, textWidth - 2 * side, heightDp - 24,
+                    numbers, e.units == Event.HOURS && !up ? 45 : 31);
+            scale = fit.scale;
+            info = fit.text;
+        }
+        v.setViewVisibility(R.id.date, info.isEmpty() ? View.GONE : View.VISIBLE);
+        v.setTextViewText(R.id.date, info);
         size(v, R.id.name, (compact ? 12 : 16) * scale);
         size(v, R.id.months, (compact ? 18 : 30) * scale);
         size(v, R.id.days, (compact ? 18 : 30) * scale);
@@ -107,8 +156,6 @@ public class Widget extends AppWidgetProvider {
             size(v, R.id.clock, (compact ? 18 : 26) * scale);
             v.setChronometerCountDown(R.id.clock, false);
             v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() - passed % Countdown.DAY, null, true);
-            v.setViewVisibility(R.id.date, !compact && heightDp >= 130 ? View.VISIBLE : View.GONE);
-            v.setTextViewText(R.id.date, "прошло с " + DateFormat.format("d MMMM yyyy", e.date));
             return v;
         }
 
@@ -137,27 +184,12 @@ public class Widget extends AppWidgetProvider {
         // Chronometer drops the unfinished second; +999 rounds up, so zero never shows too early.
         v.setChronometer(R.id.clock, SystemClock.elapsedRealtime() + left.boundary - now + 999, null, true);
 
-        boolean dateLine = (e.showDate || e.percent || e.info != Event.NO_INFO || e.years(now) > 0) && !compact && heightDp >= 130;
-        v.setViewVisibility(R.id.date, dateLine ? View.VISIBLE : View.GONE);
-        if (dateLine) {
-            String line = e.showDate
-                    ? DateFormat.format(textWidth < 190 ? "d MMM, HH:mm" : "d MMMM yyyy, HH:mm", end).toString() : "";
-            if (e.percent) line += (line.isEmpty() ? "пройдено " : " · ") + (int) (e.fraction(now) * 100) + "%";
-            if (e.info != Event.NO_INFO) {
-                boolean nights = e.info == Event.NIGHTS;
-                int n = nights ? Countdown.nights(now, end, TimeZone.getDefault())
-                        : Countdown.weekendDays(now, end, TimeZone.getDefault());
-                line += (line.isEmpty() ? "" : "\n") + (nights
-                        ? n + " " + Countdown.plural(n, "сон", "сна", "снов")
-                        : n + " " + Countdown.plural(n, "выходной", "выходных", "выходных"));
-            }
-            int age = e.years(now);
-            if (age > 0) {
-                line += (line.isEmpty() ? "" : "\n") + "исполнится " + age + " " + Countdown.plural(age, "год", "года", "лет");
-            }
-            v.setTextViewText(R.id.date, line);
-        }
         return v;
+    }
+
+    private static void add(List<String> full, List<String> brief, String longer, String shorter) {
+        full.add(longer);
+        brief.add(shorter);
     }
 
     private static void number(RemoteViews v, int box, int value, int label, int n, String word) {

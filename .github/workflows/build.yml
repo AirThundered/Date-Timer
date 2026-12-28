@@ -15,8 +15,9 @@ jobs:
       - name: Test countdown logic
         run: |
           mkdir -p /tmp/test
-          javac -encoding utf8 -d /tmp/test app/src/main/java/dev/air/count/Countdown.java app/src/test/java/dev/air/count/CountdownTest.java
+          javac -encoding utf8 -d /tmp/test app/src/main/java/dev/air/count/Countdown.java app/src/main/java/dev/air/count/Fit.java app/src/test/java/dev/air/count/CountdownTest.java app/src/test/java/dev/air/count/FitTest.java
           java -cp /tmp/test dev.air.count.CountdownTest
+          java -cp /tmp/test dev.air.count.FitTest
       - name: Restore signing key
         env:
           KEY: ${{ secrets.TIMER_KEY_BASE64 }}

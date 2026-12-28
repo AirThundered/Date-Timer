@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -65,7 +67,12 @@ final class Ui {
         b.setTextSize(16);
         b.setStateListAnimator(null);
         b.setTextColor(primary ? Color.BLACK : TEXT);
-        b.setBackground(rounded(c, primary ? ACCENT : FIELD, 14));
+        GradientDrawable back = rounded(c, primary ? ACCENT : FIELD, 14);
+        if (primary) {
+            back.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+            back.setColors(new int[]{0xff8ab4ff, 0xffc3a6ff});
+        }
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), back, null));
         b.setMinHeight(dp(c, 48));
         b.setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
         b.setOnClickListener(click);
@@ -80,10 +87,17 @@ final class Ui {
 
     static LinearLayout card(Context c, LinearLayout parent, String heading) {
         LinearLayout card = column(c);
-        card.setBackground(rounded(c, CARD, 20));
+        GradientDrawable back = rounded(c, CARD, 22);
+        back.setStroke(dp(c, 1), 0x1affffff);
+        card.setBackground(back);
         card.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 16));
         add(parent, card, 12);
-        if (heading != null) add(card, title(c, heading, 17), 0);
+        if (heading != null) {
+            TextView t = title(c, heading.toUpperCase(), 13);
+            t.setTextColor(ACCENT);
+            t.setLetterSpacing(0.08f);
+            add(card, t, 0);
+        }
         return card;
     }
 

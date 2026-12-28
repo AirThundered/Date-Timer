@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'dev.air.count'
  compileSdk 35
- defaultConfig { applicationId 'dev.air.count'; minSdk 26; targetSdk 35; versionCode 10; versionName '2.5' }
+ defaultConfig { applicationId 'dev.air.count'; minSdk 26; targetSdk 35; versionCode 11; versionName '2.6' }
  signingConfigs { stable { storeFile rootProject.file('timer.jks'); storePassword System.getenv('TIMER_STORE_PASSWORD'); keyAlias 'timer'; keyPassword System.getenv('TIMER_STORE_PASSWORD') } }
  buildTypes { release { signingConfig signingConfigs.stable; minifyEnabled false } }
 }
