@@ -18,6 +18,11 @@ final class Countdown {
         this.boundary = boundary;
     }
 
+    /** For the hours-only format: the clock runs straight to the event. */
+    static Countdown hoursOnly(long end) {
+        return new Countdown(0, 0, end);
+    }
+
     static Countdown between(long now, long end, boolean useMonths, TimeZone zone) {
         if (end <= now) return new Countdown(0, 0, end);
         int months = 0;

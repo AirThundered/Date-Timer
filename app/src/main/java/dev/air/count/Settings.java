@@ -16,9 +16,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -35,7 +37,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 import java.util.function.IntConsumer;
 
 public class Settings extends Activity {
@@ -47,7 +51,12 @@ public class Settings extends Activity {
     private boolean isNew;
     private FrameLayout preview;
     private Button dateButton, timeButton;
-    private LinearLayout themes, textColors;
+    private LinearLayout themes, textColors, photoControls;
+    private Switch yearlySwitch;
+    private final List<TextView> themeTiles = new ArrayList<>();
+    private final List<Integer> tileThemes = new ArrayList<>();
+    /** Preview shape in dp; 0 means the widget's real size. */
+    private int previewWidth, previewHeight;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -77,9 +86,18 @@ public class Settings extends Activity {
         int pad = Ui.dp(this, 16);
 
         preview = new FrameLayout(this);
-        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 170));
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 180));
         previewParams.setMargins(pad, pad, pad, Ui.dp(this, 8));
         root.addView(preview, previewParams);
+
+        LinearLayout shapes = choice(new String[]{"Мой", "Полоска", "Широкий", "Квадрат", "Высокий"}, 0, i -> {
+            int[][] sizes = {{0, 0}, {320, 70}, {320, 150}, {180, 180}, {120, 180}};
+            previewWidth = sizes[i][0];
+            previewHeight = sizes[i][1];
+            render();
+        });
+        shapes.setPadding(pad, 0, pad, Ui.dp(this, 4));
+        root.addView(shapes);
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = Ui.column(this);
@@ -111,22 +129,55 @@ public class Settings extends Activity {
         weighted(quick, Ui.button(this, "+7 дней", false, v -> inDays(7)), 1);
         weighted(quick, Ui.button(this, "+100 дней", false, v -> inDays(100)), 1);
         Ui.add(what, quick, 8);
-        toggle(what, "Повторять каждый год", event.yearly, on -> event.yearly = on);
+        LinearLayout plus = row();
+        weighted(plus, Ui.button(this, "+1 час", false, v -> fromNow(0, 0, 1, 0)), 1);
+        weighted(plus, Ui.button(this, "+1 день", false, v -> inDays(1)), 1);
+        weighted(plus, Ui.button(this, "+ своё…", false, v -> pickOffset()), 1);
+        Ui.add(what, plus, 8);
+        Ui.add(what, Ui.button(this, "Точный отсчёт с миллисекундами", false, v ->
+                startActivity(new Intent(this, PreciseActivity.class).putExtras(event.toBundle()))), 8);
+        yearlySwitch = toggle(what, "Повторять каждый год", event.yearly, on -> event.yearly = on);
 
         LinearLayout look = Ui.card(this, content, "Фон");
         themes = row();
-        Ui.add(look, scrolling(themes), 10);
+        Ui.add(look, themes, 10);
         Ui.add(look, Ui.text(this, "Цвет текста", 14, Ui.MUTED), 14);
         textColors = row();
         Ui.add(look, scrolling(textColors), 6);
         fillThemes();
         fillTextColors();
 
+        LinearLayout style = Ui.card(this, content, "Внешний вид");
+        slider(style, "Размер текста", 70, 140, event.textScale, value -> event.textScale = value);
+        slider(style, "Затемнение фона", 0, 80, event.dim, value -> event.dim = value);
+        Ui.add(style, Ui.text(this, "Где текст (для широких виджетов)", 14, Ui.MUTED), 12);
+        Ui.add(style, choice(new String[]{"Авто", "Слева", "Центр", "Справа"}, event.align, i -> {
+            event.align = i;
+            render();
+        }), 6);
+        photoControls = Ui.column(this);
+        slider(photoControls, "Фото: что видно по горизонтали", 0, 100, event.focusX, value -> event.focusX = value);
+        slider(photoControls, "Фото: что видно по вертикали", 0, 100, event.focusY, value -> event.focusY = value);
+        photoControls.setVisibility(event.theme == Theme.PHOTO ? View.VISIBLE : View.GONE);
+        Ui.add(style, photoControls, 0);
+
         LinearLayout show = Ui.card(this, content, "Что показывать");
-        toggle(show, "Месяцы (иначе всё в днях)", event.months, on -> event.months = on);
+        Ui.add(show, choice(new String[]{"Месяцы и дни", "Дни", "Только часы"}, event.units, i -> {
+            event.units = i;
+            render();
+        }), 8);
         toggle(show, "Полоску прогресса", event.progress, on -> event.progress = on);
         toggle(show, "Дату события", event.showDate, on -> event.showDate = on);
         Ui.add(show, Ui.text(this, "Дата и полоска видны, только если виджет достаточно большой.", 13, Ui.MUTED), 8);
+        EditText finish = field(event.finishText, "Надпись в конце (Дождались! 🎉)");
+        finish.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            public void afterTextChanged(Editable s) {
+                event.finishText = s.toString().trim();
+            }
+        });
+        Ui.add(show, finish, 10);
 
         Button save = Ui.button(this, "Сохранить", true, v -> save());
         LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(-1, -2);
@@ -140,8 +191,12 @@ public class Settings extends Activity {
         long shown = event.yearly ? event.target(now) : event.date;
         dateButton.setText(DateFormat.format("d MMMM yyyy", shown));
         timeButton.setText(DateFormat.format("HH:mm:ss", shown));
+        int[] real = Widget.size(this, id);
+        int width = Math.min(Ui.previewWidth(this), previewWidth > 0 ? previewWidth : real[0]);
+        int height = Math.min(180, previewHeight > 0 ? previewHeight : real[1]);
         preview.removeAllViews();
-        preview.addView(Widget.views(this, event, id, Ui.previewWidth(this), 170).apply(getApplicationContext(), preview));
+        preview.addView(Widget.views(this, event, id, width, height).apply(getApplicationContext(), preview),
+                new FrameLayout.LayoutParams(Ui.dp(this, width), Ui.dp(this, height), Gravity.CENTER));
     }
 
     // Date and time
@@ -203,17 +258,62 @@ public class Settings extends Activity {
     }
 
     private void inDays(int days) {
-        Calendar c = Calendar.getInstance();
+        fromNow(0, days, 0, 0);
+    }
+
+    private void fromNow(int months, int days, int hours, int minutes) {
+        shift(Calendar.getInstance(), months, days, hours, minutes);
+    }
+
+    /** A relative date is a one-off, so yearly repeating is switched off. */
+    private void shift(Calendar c, int months, int days, int hours, int minutes) {
+        c.add(Calendar.MONTH, months);
         c.add(Calendar.DAY_OF_MONTH, days);
+        c.add(Calendar.HOUR_OF_DAY, hours);
+        c.add(Calendar.MINUTE, minutes);
         c.set(Calendar.MILLISECOND, 0);
         event.date = c.getTimeInMillis();
+        event.yearly = false;
+        yearlySwitch.setChecked(false);
         render();
+    }
+
+    private void pickOffset() {
+        LinearLayout box = Ui.column(this);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, pad / 2, pad, 0);
+        String[] labels = {"Месяцы", "Дни", "Часы", "Минуты"};
+        EditText[] inputs = new EditText[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            inputs[i] = field("", labels[i]);
+            inputs[i].setInputType(InputType.TYPE_CLASS_NUMBER);
+            Ui.add(box, inputs[i], 8);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Сколько прибавить")
+                .setView(box)
+                .setPositiveButton("От сейчас", (d, which) ->
+                        shift(Calendar.getInstance(), amount(inputs[0]), amount(inputs[1]), amount(inputs[2]), amount(inputs[3])))
+                .setNeutralButton("К дате", (d, which) ->
+                        shift(chosen(), amount(inputs[0]), amount(inputs[1]), amount(inputs[2]), amount(inputs[3])))
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private int amount(EditText input) {
+        String s = input.getText().toString();
+        if (s.isEmpty()) return 0;
+        // Capped so that a huge number cannot overflow the calendar.
+        return s.length() > 5 ? 99_999 : Integer.parseInt(s);
     }
 
     // Look
 
     private void fillThemes() {
         themes.removeAllViews();
+        themeTiles.clear();
+        tileThemes.clear();
+        themes.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < Theme.NAMES.length; i++) {
             final int index = i;
             Event sample = new Event();
@@ -225,29 +325,47 @@ public class Settings extends Activity {
         custom.background = event.background;
         tile("Свой цвет", custom, () -> pickColor(event.background, color -> {
             event.background = color;
+            fillThemes();
             chooseTheme(Theme.CUSTOM);
         }));
         Event photo = new Event();
         photo.theme = Theme.PHOTO;
         photo.pendingPhoto = event.pendingPhoto;
         tile("Фото", photo, this::choosePhoto);
+        markTheme();
     }
 
+    /** Three tiles per row. */
     private void tile(String label, Event sample, Runnable click) {
-        Bitmap art = Theme.art(this, sample, id, Ui.dp(this, 96), Ui.dp(this, 64), Ui.dp(this, 14), -1);
-        TextView t = Ui.text(this, label, 13, Theme.textColor(sample));
-        t.setGravity(Gravity.CENTER);
+        int width = (Ui.previewWidth(this) - 48) / 3;
+        Bitmap art = Theme.art(this, sample, id, Ui.dp(this, width), Ui.dp(this, 68), Ui.dp(this, 14), -1, 0.5f);
+        TextView t = Ui.text(this, label, 12, Theme.textColor(sample));
+        t.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        t.setPadding(4, 0, 4, Ui.dp(this, 6));
+        t.setShadowLayer(4, 0, 1, Theme.isLight(Theme.textColor(sample)) ? 0xcc000000 : 0xccffffff);
         t.setBackground(new BitmapDrawable(getResources(), art));
-        if (sample.theme == event.theme) t.setText("✓ " + label);
+        t.setTag(label);
         t.setOnClickListener(v -> click.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 64));
+        if (themeTiles.size() % 3 == 0) Ui.add(themes, row(), themeTiles.isEmpty() ? 0 : 8);
+        LinearLayout current = (LinearLayout) themes.getChildAt(themes.getChildCount() - 1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, width), Ui.dp(this, 68));
         lp.rightMargin = Ui.dp(this, 8);
-        themes.addView(t, lp);
+        current.addView(t, lp);
+        themeTiles.add(t);
+        tileThemes.add(sample.theme);
+    }
+
+    private void markTheme() {
+        for (int i = 0; i < themeTiles.size(); i++) {
+            TextView t = themeTiles.get(i);
+            t.setText(tileThemes.get(i) == event.theme ? "✓ " + t.getTag() : (String) t.getTag());
+        }
     }
 
     private void chooseTheme(int theme) {
         event.theme = theme;
-        fillThemes();
+        markTheme();
+        photoControls.setVisibility(theme == Theme.PHOTO ? View.VISIBLE : View.GONE);
         render();
     }
 
@@ -339,6 +457,7 @@ public class Settings extends Activity {
             if (photo == null) throw new IOException("not an image");
             photo.compress(Bitmap.CompressFormat.JPEG, 90, out);
             event.pendingPhoto = pendingFile();
+            fillThemes();
             chooseTheme(Theme.PHOTO);
         } catch (IOException | RuntimeException e) {
             Toast.makeText(this, "Не получилось открыть это фото", Toast.LENGTH_SHORT).show();
@@ -447,7 +566,44 @@ public class Settings extends Activity {
         void set(boolean on);
     }
 
-    private void toggle(LinearLayout parent, String label, boolean on, Toggle change) {
+    /** A row of buttons of which one is selected. */
+    private LinearLayout choice(String[] labels, int selected, IntConsumer change) {
+        LinearLayout r = row();
+        List<Button> buttons = new ArrayList<>();
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            Button b = Ui.button(this, labels[i], i == selected, v -> {
+                for (int j = 0; j < buttons.size(); j++) {
+                    buttons.get(j).setBackground(Ui.rounded(this, j == index ? Ui.ACCENT : Ui.FIELD, 14));
+                    buttons.get(j).setTextColor(j == index ? Color.BLACK : Ui.TEXT);
+                }
+                change.accept(index);
+            });
+            weighted(r, b, 1);
+            b.setTextSize(12);
+            buttons.add(b);
+        }
+        return r;
+    }
+
+    private void slider(LinearLayout parent, String label, int min, int max, int value, IntConsumer change) {
+        Ui.add(parent, Ui.text(this, label, 14, Ui.MUTED), 12);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max - min);
+        bar.setProgress(value - min);
+        bar.setContentDescription(label);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (fromUser) change.accept(min + progress);
+                if (fromUser) render();
+            }
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        Ui.add(parent, bar, 4);
+    }
+
+    private Switch toggle(LinearLayout parent, String label, boolean on, Toggle change) {
         Switch s = new Switch(this);
         s.setText(label);
         s.setTextColor(Ui.TEXT);
@@ -459,5 +615,6 @@ public class Settings extends Activity {
             render();
         });
         Ui.add(parent, s, 8);
+        return s;
     }
 }

@@ -13,7 +13,18 @@ final class Event {
     String name = "Новый год";
     long date = newYear();
     boolean yearly = true;
-    boolean months = true;
+    static final int MONTHS = 0, DAYS = 1, HOURS = 2;
+    static final int AUTO = 0, LEFT = 1, CENTER = 2, RIGHT = 3;
+
+    int units = MONTHS;
+    /** Text size in percent. */
+    int textScale = 100;
+    /** Extra darkening of the background in percent. */
+    int dim = 0;
+    int align = AUTO;
+    /** Which part of an own photo stays visible, 0..100. */
+    int focusX = 50, focusY = 50;
+    String finishText = "";
     boolean progress = true;
     boolean showDate = true;
     int theme = Theme.NEW_YEAR;
@@ -50,7 +61,13 @@ final class Event {
         // Version 1.x did not record this, so remember the first time we saw the widget.
         if (!p.contains("created")) p.edit().putLong("created", e.created).apply();
         e.created = p.getLong("created", e.created);
-        e.months = p.getBoolean("months", true);
+        e.units = p.getInt("units", p.getBoolean("months", true) ? MONTHS : DAYS);
+        e.textScale = p.getInt("textScale", 100);
+        e.dim = p.getInt("dim", 0);
+        e.align = p.getInt("align", AUTO);
+        e.focusX = p.getInt("focusX", 50);
+        e.focusY = p.getInt("focusY", 50);
+        e.finishText = p.getString("finishText", "");
         e.progress = p.getBoolean("progress", true);
         e.showDate = p.getBoolean("showDate", true);
         if (p.contains("yearly")) {
@@ -69,7 +86,9 @@ final class Event {
     void save(Context c, int id) {
         prefs(c, id).edit().clear()
                 .putString("name", name).putLong("date", date).putBoolean("yearly", yearly)
-                .putBoolean("months", months).putBoolean("progress", progress).putBoolean("showDate", showDate)
+                .putInt("units", units)
+                .putInt("textScale", textScale).putInt("dim", dim).putInt("align", align)
+                .putInt("focusX", focusX).putInt("focusY", focusY).putString("finishText", finishText).putBoolean("progress", progress).putBoolean("showDate", showDate)
                 .putInt("theme", theme).putInt("bg", background).putInt("textColor", textColor)
                 .putLong("created", created).apply();
     }
@@ -79,7 +98,9 @@ final class Event {
         b.putString("name", name);
         b.putLong("date", date);
         b.putLong("created", created);
-        b.putBooleanArray("flags", new boolean[]{yearly, months, progress, showDate});
+        b.putBooleanArray("flags", new boolean[]{yearly, progress, showDate});
+        b.putIntArray("more", new int[]{units, textScale, dim, align, focusX, focusY});
+        b.putString("finishText", finishText);
         b.putIntArray("look", new int[]{theme, background, textColor});
         if (pendingPhoto != null) b.putString("photo", pendingPhoto.getPath());
         return b;
@@ -92,9 +113,16 @@ final class Event {
         e.created = b.getLong("created");
         boolean[] f = b.getBooleanArray("flags");
         e.yearly = f[0];
-        e.months = f[1];
-        e.progress = f[2];
-        e.showDate = f[3];
+        e.progress = f[1];
+        e.showDate = f[2];
+        int[] more = b.getIntArray("more");
+        e.units = more[0];
+        e.textScale = more[1];
+        e.dim = more[2];
+        e.align = more[3];
+        e.focusX = more[4];
+        e.focusY = more[5];
+        e.finishText = b.getString("finishText");
         int[] look = b.getIntArray("look");
         e.theme = look[0];
         e.background = look[1];

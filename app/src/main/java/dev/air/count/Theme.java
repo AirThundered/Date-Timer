@@ -23,15 +23,18 @@ final class Theme {
 
     /** Indices are saved in widget settings: only append, never reorder. */
     static final String[] NAMES = {"Полночь", "Аврора", "Закат", "Океан", "Изумруд", "Галактика",
-            "Минимал", "Новый год", "Космос", "AMOLED", "Сакура", "Стекло"};
+            "Минимал", "Новый год", "Космос", "AMOLED", "Сакура", "Стекло",
+            "Цилиндр", "Цилиндр: пляж", "Цилиндр: зима", "Девушка и луна", "Неон", "Пиксели", "Дождь"};
 
-    /** 0 marks themes that are a plain gradient. */
-    private static final int[] SCENES = {R.drawable.theme_0, R.drawable.theme_1, R.drawable.theme_2,
-            R.drawable.theme_3, R.drawable.theme_4, R.drawable.theme_5, R.drawable.theme_6,
-            R.drawable.theme_7, R.drawable.theme_8, 0, R.drawable.theme_10, 0};
+    /** Themes without a picture are a plain gradient. */
+    private static boolean hasScene(int theme) {
+        return theme >= 0 && theme < NAMES.length && theme != 9 && theme != 11;
+    }
 
-    /** Which part survives cropping: 0 keeps the top of the picture, 1 the bottom. */
-    private static final float[] ANCHOR = {0.5f, 0.6f, 0.85f, 0.65f, 0.9f, 0.5f, 0.5f, 0.9f, 0.75f, 0.5f, 0.2f, 0.5f};
+    /** Pictures whose subject is on the right, so wide widgets put the text on the left. */
+    static boolean hasSubject(int theme) {
+        return theme >= 12 && theme <= 15;
+    }
 
     private static final int[][] COLORS = {
             {0xff0d1530, 0xff2b4478, 0xffc9e0ff},
@@ -46,6 +49,13 @@ final class Theme {
             {0xff000000, 0xff000000, 0xffffffff},
             {0xffffe3ee, 0xfff5a9c4, 0xff55162f},
             {0x66101522, 0x99101522, 0xffffffff},
+            {0xff0d0c11, 0xff2a242a, 0xfffff1e4},
+            {0xff3f8fe0, 0xffdca66a, 0xffffffff},
+            {0xff12151f, 0xff6a7288, 0xffffffff},
+            {0xff0b0b2e, 0xffd985a8, 0xfffff0f8},
+            {0xff10052b, 0xff3b0d5e, 0xffffffff},
+            {0xff0e0b2a, 0xff753b86, 0xfffff3c4},
+            {0xff07111f, 0xff10263a, 0xffdcefff},
     };
 
     static int textColor(Event e) {
@@ -60,10 +70,11 @@ final class Theme {
     }
 
     /**
-     * @param fraction progress bar position, or a negative number for no bar
-     * @param radius   corner radius in bitmap pixels
+     * @param fraction   progress bar position, or a negative number for no bar
+     * @param radius     corner radius in bitmap pixels
+     * @param textCenter horizontal middle of the countdown, 0..1
      */
-    static Bitmap art(Context context, Event e, int id, int w, int h, float radius, float fraction) {
+    static Bitmap art(Context context, Event e, int id, int w, int h, float radius, float fraction, float textCenter) {
         Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bitmap);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -82,14 +93,16 @@ final class Theme {
             p.setShader(new LinearGradient(0, 0, w * 0.35f, h, top, bottom, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
-        } else if (e.theme >= 0 && !isLight(COLORS[e.theme][0])) {
+        } else if (e.theme != 6 && e.theme != 10) {
             // A soft shade behind the countdown keeps it readable over detailed pictures.
+            int shade = e.theme == 13 ? 0x99000000 : 0x55000000;
             p.setColor(Color.BLACK);
-            p.setShader(new RadialGradient(w / 2f, h / 2f, Math.max(w, h) * 0.45f,
-                    0x55000000, 0x00000000, Shader.TileMode.CLAMP));
+            p.setShader(new RadialGradient(w * textCenter, h / 2f, Math.max(Math.min(w, h), w * 0.4f),
+                    shade, 0x00000000, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
         }
+        if (e.dim > 0) c.drawColor(Math.min(90, e.dim) * 255 / 100 << 24);
 
         if (fraction >= 0) {
             int color = textColor(e);
@@ -116,29 +129,34 @@ final class Theme {
         Bitmap photo = BitmapFactory.decodeFile(
                 (e.pendingPhoto != null ? e.pendingPhoto : Event.photo(context, id)).getPath());
         if (photo == null) return false;
-        float scale = Math.max(w / (float) photo.getWidth(), h / (float) photo.getHeight());
-        float dw = photo.getWidth() * scale, dh = photo.getHeight() * scale;
-        c.drawBitmap(photo, null, new RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), p);
-        photo.recycle();
+        cover(c, p, photo, w, h, e.focusX / 100f, e.focusY / 100f);
         // Darken so that white text stays readable on a bright picture.
-        c.drawColor(0x73000000);
+        c.drawColor(0x55000000);
         return true;
     }
 
-    /** Draws the picture made by tools/render_themes.py, cropped to the widget's shape. */
+    /** Draws the version of the picture whose shape is closest to the widget's (see render_themes.py). */
     private static boolean drawScene(Context context, Canvas c, Paint p, int theme, int w, int h) {
-        if (theme < 0 || theme >= SCENES.length || SCENES[theme] == 0) return false;
+        if (!hasScene(theme)) return false;
+        float ratio = w / (float) h;
+        String shape = ratio > 2.83f ? "w" : ratio > 1.41f ? "m" : ratio > 0.87f ? "s" : "t";
+        int resource = context.getResources().getIdentifier(
+                "theme_" + theme + "_" + shape, "drawable", context.getPackageName());
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inScaled = false;
-        options.inSampleSize = w <= 360 && h <= 240 ? 3 : 1;
-        Bitmap scene = BitmapFactory.decodeResource(context.getResources(), SCENES[theme], options);
+        options.inSampleSize = Math.max(w, h) <= 360 ? 2 : 1;
+        Bitmap scene = BitmapFactory.decodeResource(context.getResources(), resource, options);
         if (scene == null) return false;
-        float scale = Math.max(w / (float) scene.getWidth(), h / (float) scene.getHeight());
-        float dw = scene.getWidth() * scale, dh = scene.getHeight() * scale;
-        float left = (w - dw) / 2, top = (h - dh) * ANCHOR[theme];
-        c.drawBitmap(scene, null, new RectF(left, top, left + dw, top + dh), p);
-        scene.recycle();
+        cover(c, p, scene, w, h, hasSubject(theme) ? 1f : 0.5f, hasSubject(theme) ? 1f : 0.65f);
         return true;
+    }
+
+    private static void cover(Canvas c, Paint p, Bitmap image, int w, int h, float ax, float ay) {
+        float scale = Math.max(w / (float) image.getWidth(), h / (float) image.getHeight());
+        float dw = image.getWidth() * scale, dh = image.getHeight() * scale;
+        float left = (w - dw) * ax, top = (h - dh) * ay;
+        c.drawBitmap(image, null, new RectF(left, top, left + dw, top + dh), p);
+        image.recycle();
     }
 
     private static int mix(int a, int b, float t) {
